@@ -29,7 +29,8 @@ copy_public_file() {
 
 # Older releases used `cp -a "$SRC"/. "$CHROOT_DIR"/`.  That preserved the
 # release-tree directory mode (0770) on rootfs parents and prevented normal
-# users from traversing /usr, which made `su myuser` fail at /bin/bash.
+# users from traversing /usr, which made the desktop-user `su` handoff fail at
+# /bin/bash.
 for path in \
   "$CHROOT_DIR" \
   "$CHROOT_DIR/usr" \

@@ -30,6 +30,7 @@ for lib in \
   hooks \
   vnc \
   desktop \
+  desktop-user \
   lifecycle
 do
   # shellcheck source=/dev/null
@@ -77,6 +78,13 @@ if [ ! -x "$CHROOT_DIR/bin/sh" ]; then
 fi
 
 prepare_rootfs
+
+# This must happen before storage, sudo compatibility, or the desktop session
+# look up a normal Linux user. It is idempotent for an existing rootfs.
+lsa_desktop_user_ensure "$CHROOT_DIR" "$LSA_DESKTOP_USER" || {
+  log "ERROR: desktop account provisioning failed for $LSA_DESKTOP_USER"
+  exit 1
+}
 
 # A prior RootStart process can leave this root-side daemon alive even though
 # its Debian children were swept.  Stop it before discarding its PID record.

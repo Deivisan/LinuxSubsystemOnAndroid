@@ -8,7 +8,7 @@ $terpRoot = Split-Path -Parent $packageRoot
 $sourceRoot = Join-Path $packageRoot 'source'
 $assetsRoot = Join-Path $packageRoot 'assets'
 $deployTemplate = Join-Path $packageRoot 'deploy'
-$lsaX11Workspace = if ([string]::IsNullOrWhiteSpace($env:LSA_X11_WORKSPACE)) { Join-Path $terpRoot 'lsa-x11' } else { $env:LSA_X11_WORKSPACE }
+$lsaX11Workspace = Join-Path $terpRoot 'lsa-x11'
 $releaseRoot = Join-Path $terpRoot 'LSADeploy'
 $tmpRoot = Join-Path $terpRoot 'tmp'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -18,9 +18,8 @@ $smokeRoot = Join-Path $buildRoot 'clean-extraction'
 $wirelessBuildRoot = Join-Path $buildRoot 'wireless-helper'
 $mountNamespaceBuildRoot = Join-Path $buildRoot 'mountns-helper'
 $backupRoot = Join-Path $tmpRoot "backups\release-build\$stamp"
-$cygwinRoot = if ([string]::IsNullOrWhiteSpace($env:CYGWIN_ROOT)) { 'C:\cygwin64' } else { $env:CYGWIN_ROOT }
-$tar = Join-Path $cygwinRoot 'bin\tar.exe'
-$cygpath = Join-Path $cygwinRoot 'bin\cygpath.exe'
+$tar = 'C:\cygwin64\bin\tar.exe'
+$cygpath = 'C:\cygwin64\bin\cygpath.exe'
 
 foreach ($required in @(
     $sourceRoot,
@@ -315,6 +314,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Clean NonRootStart extraction failed.' }
 foreach ($required in @(
     'RootStart/RST.sh',
     'RootStart/Services/ModChroot/ModChroot.sh',
+    'RootStart/Services/ModChroot/lib/desktop-user.sh',
     'RootStart/Services/ModChroot/LSA/Framework/lsectl',
     'RootStart/Services/ModChroot/LSA/Framework/architecture-normalize.sh',
     'RootStart/Services/ModChroot/LSA/Modules/Wireless/backends/host-interface.backend',

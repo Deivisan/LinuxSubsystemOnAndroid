@@ -16,7 +16,7 @@
 : "${LSA_RUNTIME_DIR:=${RUNTIME_DIR:-$LSA_START_BASE/runtime}/capability-framework}"
 : "${LSA_STORAGE_VOLD_ENABLE:=1}"
 : "${LSA_STORAGE_WATCH_SECONDS:=3}"
-: "${LSA_STORAGE_DEBIAN_USER:=${UNSAFE_SUDO_USER:-myuser}}"
+: "${LSA_STORAGE_DEBIAN_USER:=${LSA_DESKTOP_USER:-}}"
 
 LSA_STORAGE_TARGET="$LSA_CHROOT_DIR/mnt/sdcard"
 LSA_STORAGE_ANDROID_ROOT="$LSA_CHROOT_DIR/media/android"
@@ -106,6 +106,21 @@ lsa_storage_debian_identity() {
   value="$(chroot "$LSA_CHROOT_DIR" /usr/bin/id "-$field" "$LSA_STORAGE_DEBIAN_USER" 2>/dev/null || true)"
   case "$value" in ''|*[!0-9]*) return 1 ;; esac
   printf '%s\n' "$value"
+}
+
+lsa_storage_debian_home() {
+  # Do not reconstruct /home/<user>. Existing Linux accounts can legitimately
+  # use another safe home below /home, and this backend is independently
+  # configurable from the desktop account.
+  local home
+  home="$(awk -F: -v user="$LSA_STORAGE_DEBIAN_USER" '$1 == user { print $6; exit }' "$LSA_CHROOT_DIR/etc/passwd" 2>/dev/null || true)"
+  case "$home" in
+    /home/?*)
+      case "$home" in *'/../'*|*/..|*[!A-Za-z0-9._/-]*) return 1 ;; esac
+      ;;
+    *) return 1 ;;
+  esac
+  printf '%s\n' "$home"
 }
 
 lsa_storage_ntfs_mount() {
@@ -282,8 +297,14 @@ lsa_storage_sync_debian_owned() {
 }
 
 lsa_storage_prepare_user_paths() {
-  local home="$LSA_CHROOT_DIR/home/$LSA_STORAGE_DEBIAN_USER" uid gid
+  local home uid gid
   install -d -m 755 "$LSA_STORAGE_ANDROID_ROOT" "$LSA_STORAGE_DEBIAN_ROOT" "${LSA_STORAGE_STATE_FILE%/*}"
+  home="$(lsa_storage_debian_home 2>/dev/null || true)"
+  [ -n "$home" ] || {
+    lsa_storage_log "Linux storage user $LSA_STORAGE_DEBIAN_USER has no safe home below /home; desktop links skipped"
+    return 0
+  }
+  home="$LSA_CHROOT_DIR$home"
   [ -d "$home" ] || return 0
   uid="$(lsa_storage_debian_identity u 2>/dev/null || true)"
   gid="$(lsa_storage_debian_identity g 2>/dev/null || true)"

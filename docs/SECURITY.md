@@ -55,8 +55,9 @@ or absent, avoid inherited host descriptors, and expose a `suid` rootfs only
 after those checks pass.
 
 If any check fails, the result is `NOT_QUALIFIED`. That device remains in the
-safe LSA mode: Linux applications use LSA hardware interfaces as `myuser`, and
-RootStart performs only source-owned, allowlisted privileged operations.
+safe LSA mode: Linux applications use LSA hardware interfaces as the configured
+normal desktop account, and RootStart performs only source-owned, allowlisted
+privileged operations.
 
 ## Unsafe sudo developer escape hatch
 

@@ -2,30 +2,40 @@
 set -eu
 
 # `su` sanitizes the desktop process environment when the root-owned session
-# hands off to myuser.  Reload the rootfs-owned policy after that handoff so a
+# hands off to the configured desktop user. Reload the rootfs-owned policy after that handoff so a
 # launcher on VNC can still open an app on DISPLAY=:0 through GPUBridge.
 [ -r /usr/local/lib/lsa/gpu/lsa-gpu-env.sh ] && . /usr/local/lib/lsa/gpu/lsa-gpu-env.sh
 
-# The configured desktop starts from ModChroot as root.  Linux applications and
-# their session must run as the normal Debian account.
+# The configured desktop starts from ModChroot as root. Linux applications and
+# their session must run as the normal Debian account. ModChroot writes this
+# root-owned policy after it creates or validates that account.
+[ -r /etc/lsa/desktop-user.conf ] && . /etc/lsa/desktop-user.conf
+[ -n "${LSA_DESKTOP_USER:-}" ] || {
+  printf '%s\n' 'lsa-session: desktop-user policy is missing; run ModChroot provisioning first' >&2
+  exit 1
+}
+
 if [ "$(id -u)" -eq 0 ]; then
-  user_home="$(awk -F: '$1 == "myuser" { print $6; exit }' /etc/passwd)"
-  [ -n "$user_home" ] || user_home="/home/myuser"
+  user_home="$(awk -F: -v user="$LSA_DESKTOP_USER" '$1 == user { print $6; exit }' /etc/passwd)"
+  [ -n "$user_home" ] || {
+    printf '%s\n' "lsa-session: configured desktop user $LSA_DESKTOP_USER does not exist" >&2
+    exit 1
+  }
   user_xauthority="$user_home/.Xauthority"
   root_xauthority="${XAUTHORITY:-/root/.Xauthority}"
 
   # TigerVNC creates its server cookie for root before it runs xstartup.  The
-  # shell must run as myuser, so copy only this display's cookie into the
+  # shell must run as the desktop user, so copy only this display's cookie into the
   # normal user's private authority file before switching accounts.  Termux:X11
   # may intentionally have no cookie; that is a valid no-auth display and
   # must not prevent the handoff.
   if command -v xauth >/dev/null 2>&1 && [ -r "$root_xauthority" ] && [ -n "${DISPLAY:-}" ]; then
-    install -d -m 700 -o myuser -g "$(id -g myuser)" "$user_home"
+    [ -d "$user_home" ] || install -d -m 700 -o "$LSA_DESKTOP_USER" -g "$(id -g "$LSA_DESKTOP_USER")" "$user_home"
     authority_entries="$(mktemp)"
     if xauth -f "$root_xauthority" nlist "$DISPLAY" >"$authority_entries" 2>/dev/null && [ -s "$authority_entries" ]; then
       rm -f "$user_xauthority"
-      /usr/bin/su -s /bin/sh myuser -c "xauth -f '$user_xauthority' nmerge -" <"$authority_entries"
-      chown myuser:"$(id -g myuser)" "$user_xauthority"
+      /usr/bin/su -s /bin/sh "$LSA_DESKTOP_USER" -c "xauth -f '$user_xauthority' nmerge -" <"$authority_entries"
+      chown "$LSA_DESKTOP_USER":"$(id -g "$LSA_DESKTOP_USER")" "$user_xauthority"
       chmod 600 "$user_xauthority"
     else
       rm -f "$user_xauthority"
@@ -35,8 +45,8 @@ if [ "$(id -u)" -eq 0 ]; then
 
   # LXTerminal honors SHELL from its session environment.  Running this
   # handoff through sh made every launcher terminal a bare POSIX shell, with
-  # no history, arrows, or Tab completion despite myuser's Bash login shell.
-  exec /usr/bin/su -s /bin/bash myuser -c "HOME='$user_home' DISPLAY=$DISPLAY XAUTHORITY=$user_xauthority SHELL=/bin/bash exec /usr/local/bin/lsa-session"
+  # no history, arrows, or Tab completion despite the desktop user's Bash login shell.
+  exec /usr/bin/su -s /bin/bash "$LSA_DESKTOP_USER" -c "HOME='$user_home' DISPLAY=$DISPLAY XAUTHORITY=$user_xauthority SHELL=/bin/bash exec /usr/local/bin/lsa-session"
 fi
 
 export DISPLAY

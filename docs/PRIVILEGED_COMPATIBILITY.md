@@ -88,8 +88,8 @@ root consequences.
 
 ## Acceptance checks
 
-- A normal `dbus-send --system ... ListNames` call continues to work as
-  `myuser`.
+- A normal `dbus-send --system ... ListNames` call continues to work as the
+  configured desktop account.
 - With a `nosuid` desktop rootfs, the D-Bus module reports `RUNNING` only when
   its LSA-owned daemon is in a private `suid` clone.
 - A registered system service can be activated through the standard D-Bus
@@ -100,7 +100,7 @@ root consequences.
 - The Android `/data` mount options, the rootfs `statvfs` `ST_NOSUID` flag, and
   the private `/dev` `nosuid` flag are unchanged before and after every test.
 - With unsafe developer mode disabled, a direct `sudo -n true` remains
-  unavailable to `myuser`.
+  unavailable to the configured desktop account.
 - With unsafe developer mode enabled, the wrapper rejects noninteractive use,
   accepts only the exact acknowledgement at a terminal, and leaves the normal
   desktop rootfs `ST_NOSUID` plus every private child mount unchanged while

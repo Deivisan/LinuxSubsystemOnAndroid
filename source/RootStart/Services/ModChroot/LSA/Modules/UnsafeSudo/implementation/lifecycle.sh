@@ -6,9 +6,11 @@
 
 lsa_unsafe_sudo_install_rootfs() {
   local source root destination uid gid
+  local unsafe_user
   source="$BASE/LSA/Modules/UnsafeSudo/implementation/rootfs"
   root="${CHROOT_DIR:-/data/local/linux}"
   destination="$root/usr/local/lib/lsa/unsafe-sudo"
+  unsafe_user="${UNSAFE_SUDO_USER:-${LSA_DESKTOP_USER:-}}"
 
   [ "${UNSAFE_SUDO_ENABLE:-0}" = "1" ] || return 0
   [ -d "$source" ] || {
@@ -16,17 +18,17 @@ lsa_unsafe_sudo_install_rootfs() {
     return 1
   }
 
-  uid="$(chroot "$root" /usr/bin/id -u "${UNSAFE_SUDO_USER:-myuser}" 2>/dev/null || true)"
-  gid="$(chroot "$root" /usr/bin/id -g "${UNSAFE_SUDO_USER:-myuser}" 2>/dev/null || true)"
+  uid="$(chroot "$root" /usr/bin/id -u "$unsafe_user" 2>/dev/null || true)"
+  gid="$(chroot "$root" /usr/bin/id -g "$unsafe_user" 2>/dev/null || true)"
   case "$uid:$gid" in
-    *[!0-9:]*|:) log "unsafe-sudo: Linux user ${UNSAFE_SUDO_USER:-myuser} is unavailable"; return 1 ;;
+    *[!0-9:]*|:) log "unsafe-sudo: Linux user $unsafe_user is unavailable"; return 1 ;;
   esac
 
   install -d -m 755 -o 0 -g 0 "$destination" "$root/usr/local/bin"
   install -d -m 750 -o 0 -g "$gid" "$root/run/lsa"
   install -m 755 -o 0 -g 0 "$source/sudo" "$root/usr/local/bin/sudo"
   install -m 755 -o 0 -g 0 "$source/lsudo-run.py" "$destination/lsudo-run.py"
-  log "unsafe-sudo: installed explicit warning wrapper for ${UNSAFE_SUDO_USER:-myuser}"
+  log "unsafe-sudo: installed explicit warning wrapper for $unsafe_user"
 }
 
 lsa_unsafe_sudo_stop() {
@@ -56,22 +58,24 @@ lsa_unsafe_sudo_stop() {
 
 lsa_unsafe_sudo_start() {
   local daemon uid gid groups owner_pid owner_start_ticks attempt
+  local unsafe_user
 
   [ "${UNSAFE_SUDO_ENABLE:-0}" = "1" ] || return 0
   daemon="$BASE/LSA/Modules/UnsafeSudo/implementation/unsafe-sudo-daemon.py"
+  unsafe_user="${UNSAFE_SUDO_USER:-${LSA_DESKTOP_USER:-}}"
   [ -x "$daemon" ] || {
     log "unsafe-sudo: daemon is missing or not executable: $daemon"
     return 1
   }
 
-  uid="$(chroot "$CHROOT_DIR" /usr/bin/id -u "${UNSAFE_SUDO_USER:-myuser}" 2>/dev/null || true)"
-  gid="$(chroot "$CHROOT_DIR" /usr/bin/id -g "${UNSAFE_SUDO_USER:-myuser}" 2>/dev/null || true)"
-  groups="$(chroot "$CHROOT_DIR" /usr/bin/id -G "${UNSAFE_SUDO_USER:-myuser}" 2>/dev/null || true)"
+  uid="$(chroot "$CHROOT_DIR" /usr/bin/id -u "$unsafe_user" 2>/dev/null || true)"
+  gid="$(chroot "$CHROOT_DIR" /usr/bin/id -g "$unsafe_user" 2>/dev/null || true)"
+  groups="$(chroot "$CHROOT_DIR" /usr/bin/id -G "$unsafe_user" 2>/dev/null || true)"
   case "$uid:$gid" in
-    *[!0-9:]*|:) log "unsafe-sudo: Linux user ${UNSAFE_SUDO_USER:-myuser} is unavailable"; return 1 ;;
+    *[!0-9:]*|:) log "unsafe-sudo: Linux user $unsafe_user is unavailable"; return 1 ;;
   esac
   case "$groups" in
-    ''|*[!0-9\ ]*) log "unsafe-sudo: Linux groups for ${UNSAFE_SUDO_USER:-myuser} are unavailable"; return 1 ;;
+    ''|*[!0-9\ ]*) log "unsafe-sudo: Linux groups for $unsafe_user are unavailable"; return 1 ;;
   esac
   groups="${groups// /,}"
 
@@ -99,7 +103,7 @@ lsa_unsafe_sudo_start() {
     --stage-root "$UNSAFE_SUDO_STAGE_ROOT" \
     --allowed-uid "$uid" \
     --allowed-gid "$gid" \
-    --run-user "${UNSAFE_SUDO_USER:-myuser}" \
+    --run-user "$unsafe_user" \
     --run-groups "$groups" \
     --owner-pid "$owner_pid" \
     --owner-start-ticks "$owner_start_ticks" \
@@ -107,7 +111,7 @@ lsa_unsafe_sudo_start() {
 
   for attempt in $(seq 1 30); do
     [ -S "$UNSAFE_SUDO_SOCKET" ] && [ -f "$UNSAFE_SUDO_PID_FILE" ] && {
-      log "unsafe-sudo: daemon ready for ${UNSAFE_SUDO_USER:-myuser}"
+      log "unsafe-sudo: daemon ready for $unsafe_user"
       return 0
     }
     sleep 0.1

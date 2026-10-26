@@ -18,8 +18,23 @@ TEARDOWN_LOCK="$RUNTIME_DIR/.teardown.lock"
 # rootfs inherits Android's nosuid mount.  This is never a generic privilege
 # boundary: the sudo wrapper demands an exact interactive acknowledgement and
 # the RootStart daemon exposes suid only for that one leased command.
+# The ordinary Debian account that owns the graphical session. LSADeploy
+# creates it in a fresh rootfs and preserves an existing account of this name.
+# A successful deployment records the same single setting in the root-owned
+# state policy below. That makes `LSA_DESKTOP_USER=alex ./deploy.sh` survive
+# service restarts and payload upgrades without making the rootfs policy the
+# Android-side source of truth.
+LSA_DESKTOP_USER_POLICY="$START_CHROOT_BASE/state/desktop-user.conf"
+if [ -z "${LSA_DESKTOP_USER:-}" ] && [ -r "$LSA_DESKTOP_USER_POLICY" ]; then
+  # shellcheck source=/dev/null
+  . "$LSA_DESKTOP_USER_POLICY"
+fi
+LSA_DESKTOP_USER="${LSA_DESKTOP_USER:-user}"
+
 UNSAFE_SUDO_ENABLE=1
-UNSAFE_SUDO_USER="myuser"
+# Privileged compatibility is independently configurable, but defaults to the
+# desktop account so a fresh installation has one coherent normal user.
+UNSAFE_SUDO_USER="${UNSAFE_SUDO_USER:-$LSA_DESKTOP_USER}"
 UNSAFE_SUDO_PID_FILE="$RUNTIME_DIR/unsafe-sudo.pid"
 UNSAFE_SUDO_LOG_FILE="$RUNTIME_DIR/unsafe-sudo.log"
 UNSAFE_SUDO_STAGE_ROOT="$RUNTIME_DIR/unsafe-sudo-stage"
@@ -65,7 +80,9 @@ LSA_AUDIO_AEC_BACKEND="auto"
 # volumes are mounted only in Debian at /media/debian through ntfs-3g.
 LSA_STORAGE_VOLD_ENABLE=1
 LSA_STORAGE_WATCH_SECONDS=3
-LSA_STORAGE_DEBIAN_USER="${UNSAFE_SUDO_USER:-myuser}"
+# Storage ownership is independent too; by default removable-media links and
+# Debian-owned filesystem mounts belong to the desktop account.
+LSA_STORAGE_DEBIAN_USER="${LSA_STORAGE_DEBIAN_USER:-$LSA_DESKTOP_USER}"
 
 # Canonical Linux-side PulseAudio endpoint.
 # This is the single source of truth used by both the live chroot environment

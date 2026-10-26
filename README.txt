@@ -95,15 +95,53 @@ A normal full installation will automatically:
 6. Detect whether a Debian rootfs already exists.
 7. Create or resume the correct Debian rootfs when required.
 8. Install the LSA RootStart and NonRootStart components.
-9. Detect available device capabilities.
-10. Select the best working backend for each LSA subsystem.
-11. Start NonRootStart.
-12. Start RootStart.
-13. Start the Debian environment.
-14. Run post-installation checks.
+9. Ask for the normal Linux desktop username and password, then create or
+   validate that account.
+10. Detect available device capabilities.
+11. Select the best working backend for each LSA subsystem.
+12. Start NonRootStart.
+13. Start RootStart.
+14. Start the Debian environment.
+15. Run post-installation checks.
 
 The installer is designed so that an existing valid installation can be
 upgraded rather than requiring the user to manually remove it first.
+
+# LINUX DESKTOP ACCOUNT
+
+The normal graphical session runs as the account in:
+
+```
+LSA_DESKTOP_USER
+```
+
+Every full or rootfs-resume deployment asks for a Linux desktop username and a
+password. Password input is hidden when the shell has a terminal.
+
+If both prompts are left blank, LSADeploy creates the default account:
+
+```
+username: user
+password: user
+```
+
+That default is intentionally documented because it is not a secret. Change
+it during deployment if the phone is not a throwaway development device.
+
+On a fresh Debian rootfs, LSADeploy creates the selected normal account with
+`/bin/bash`, a matching primary group, and `/home/<user>`. If the selected
+account already exists, LSADeploy preserves its shell and home directory, then
+sets the password entered at the deploy prompt. The clear-text password is not
+written to LSA policy, runtime state, or logs; Debian stores only its password
+hash.
+
+LSADeploy records the selected username in root-owned ModChroot state, so it
+survives normal service restart and payload replacement. Re-run the deployer
+and choose another username to change it.
+
+`UNSAFE_SUDO_USER` and `LSA_STORAGE_DEBIAN_USER` default to the desktop user
+but remain separate settings for deployments that deliberately use different
+ownership.
 
 # FIRST INSTALL CAN TAKE A WHILE
 
