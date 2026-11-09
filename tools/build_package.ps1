@@ -29,6 +29,26 @@ function ConvertTo-CygwinPath {
     return ([string]$converted).Trim()
 }
 
+function Get-LsaSha256 {
+    param([Parameter(Mandatory)][string]$Path)
+
+    # `Get-FileHash` normally ships with supported Windows PowerShell builds,
+    # but some embedded/hosted sessions do not import that cmdlet into a child
+    # script scope.  Use .NET directly so a release build does not depend on
+    # the caller's module-autoload state.
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $hasher = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            return ([System.BitConverter]::ToString($hasher.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $hasher.Dispose()
+        }
+    } finally {
+        $stream.Dispose()
+    }
+}
+
 $sourceCygwin = ConvertTo-CygwinPath $sourceRoot
 $rootTarCygwin = ConvertTo-CygwinPath (Join-Path $payloadRoot 'RootStart.tar')
 $nonRootTarCygwin = ConvertTo-CygwinPath (Join-Path $payloadRoot 'NonRootStart.tar')
@@ -62,8 +82,8 @@ if ($LASTEXITCODE) { throw 'Failed to build RootStart.tar.' }
 & $tar -cf $nonRootTarCygwin -C $sourceCygwin NonRootStart
 if ($LASTEXITCODE) { throw 'Failed to build NonRootStart.tar.' }
 
-$rootHash = (Get-FileHash -LiteralPath (Join-Path $payloadRoot 'RootStart.tar') -Algorithm SHA256).Hash.ToLower()
-$nonRootHash = (Get-FileHash -LiteralPath (Join-Path $payloadRoot 'NonRootStart.tar') -Algorithm SHA256).Hash.ToLower()
+$rootHash = Get-LsaSha256 -Path (Join-Path $payloadRoot 'RootStart.tar')
+$nonRootHash = Get-LsaSha256 -Path (Join-Path $payloadRoot 'NonRootStart.tar')
 @(
     "$rootHash  payload/RootStart.tar"
     "$nonRootHash  payload/NonRootStart.tar"

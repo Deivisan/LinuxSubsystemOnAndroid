@@ -1,0 +1,9 @@
+#!/data/data/com.termux/files/usr/bin/bash
+DNS_MODULE_BASE="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+source "$DNS_MODULE_BASE/lib/dns.sh"
+backend_dns_local_proxy_probe() { lsa_dns_local_proxy_running || { printf 'LSA local DNS proxy is not alive'; return 3; }; printf 'LSA local DNS proxy is alive'; }
+backend_dns_local_proxy_start() { lsa_dns_write_resolv dns.local-proxy A "$DNS_LOCAL_IP" && printf 'rootfs uses the active LSA local DNS proxy'; }
+backend_dns_local_proxy_stop() { [ "$(lsa_dns_state_backend 2>/dev/null || true)" != dns.local-proxy ] || rm -f "$LSA_DNS_STATE_FILE"; printf 'local DNS proxy tier stopped'; }
+backend_dns_local_proxy_status() { [ "$(lsa_dns_state_backend 2>/dev/null || true)" = dns.local-proxy ] && printf RUNNING || printf STOPPED; }
+backend_dns_local_proxy_health() { lsa_dns_rootfs_lookup && printf 'rootfs lookup through local DNS proxy succeeded' || { printf 'rootfs DNS lookup failed'; return 1; }; }
+lsa_backend_register dns.local-proxy DNS A 91000 'capability.linux.chroot' 'capability.dns.rootfs' backend_dns_local_proxy_probe backend_dns_local_proxy_start backend_dns_local_proxy_stop backend_dns_local_proxy_status ANDROID_GENERIC NO backend_dns_local_proxy_health

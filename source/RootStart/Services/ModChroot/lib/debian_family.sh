@@ -243,6 +243,7 @@ debian_family_network_ready() {
 debian_family_apt_install_required() {
   local packages="${DEBIAN_FAMILY_REQUIRED_PACKAGES:-libasound2-plugins}"
   local timeout="${DEBIAN_FAMILY_APT_TIMEOUT:-12}"
+  local sandbox_user="${DEBIAN_FAMILY_APT_SANDBOX_USER:-root}"
 
   log "provision: online; installing missing packages from rootfs repositories: $packages"
 
@@ -253,16 +254,43 @@ debian_family_apt_install_required() {
       DEBIAN_FRONTEND=noninteractive \
       /bin/sh -c "
         apt-get \
+          -o APT::Sandbox::User=$sandbox_user \
           -o Acquire::Retries=2 \
           -o Acquire::http::Timeout=$timeout \
           -o Acquire::https::Timeout=$timeout \
           update &&
         apt-get \
+          -o APT::Sandbox::User=$sandbox_user \
           -o Acquire::Retries=2 \
           -o Acquire::http::Timeout=$timeout \
           -o Acquire::https::Timeout=$timeout \
           install -y --no-install-recommends $packages
       "
+}
+
+debian_family_required_packages_ready() {
+  local package
+  for package in ${DEBIAN_FAMILY_REQUIRED_PACKAGES:-libasound2-plugins}; do
+    debian_family_package_present "$package" || return 1
+  done
+  return 0
+}
+
+debian_family_write_baseline_state() {
+  local status="$1"
+  local detail="${2:-}"
+  local target="${DEBIAN_BASELINE_STATE_FILE:-$RUNTIME_DIR/debian-baseline.tsv}"
+  local temporary="${target}.tmp.$$"
+
+  mkdir -p "$(dirname "$target")"
+  {
+    printf 'status\t%s\n' "$status"
+    printf 'network\t%s\n' "${DEBIAN_FAMILY_NETWORK_STATE:-UNKNOWN}"
+    printf 'detail\t%s\n' "$detail"
+    printf 'timestamp\t%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  } > "$temporary"
+  chmod 600 "$temporary" 2>/dev/null || true
+  mv -f "$temporary" "$target"
 }
 
 ###############################################################################
@@ -371,6 +399,7 @@ debian_family_provision() {
 
   if ! debian_family_detect; then
     log "provision: rootfs is not a supported dpkg+apt Debian-family environment; skipped"
+    debian_family_write_baseline_state UNSUPPORTED 'rootfs is not a supported Debian-family environment'
     return 0
   fi
 
@@ -381,9 +410,10 @@ debian_family_provision() {
   # optional ALSA Pulse plugin is not yet available.
   debian_family_write_pulse_environment
 
-  if debian_family_package_present "$plugin"; then
-    log "audio: $plugin already installed"
+  if debian_family_required_packages_ready; then
+    log "provision: required Debian package baseline already installed"
     debian_family_write_asound_block
+    debian_family_write_baseline_state READY 'required Debian package baseline already installed'
     return 0
   fi
 
@@ -406,6 +436,15 @@ debian_family_provision() {
     else
       log "WARNING: provision: no exact matching offline binary compatibility pack shipped"
     fi
+  fi
+
+  if debian_family_required_packages_ready; then
+    log "provision: required Debian package baseline ready"
+    debian_family_write_baseline_state READY 'required Debian package baseline installed'
+  else
+    debian_family_write_baseline_state FAILED 'required Debian package baseline is unavailable'
+    log "ERROR: provision: required Debian package baseline is unavailable"
+    return 1
   fi
 
   if debian_family_package_present "$plugin"; then

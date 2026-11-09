@@ -6,8 +6,16 @@
 # consumer depends on capability names rather than a device or backend ID.
 
 : "${LSA_FRAMEWORK_BASE:=$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
-: "${LSA_CHROOT_DIR:=${CHROOT_DIR:-/data/local/linux}}"
 : "${LSA_START_BASE:=${START_CHROOT_BASE:-/data/local/RootStart/Services/ModChroot}}"
+if [ -z "${LSA_CHROOT_DIR:-}" ]; then
+    lsa_rootfs_policy="$LSA_START_BASE/state/rootfs.conf"
+    lsa_rootfs_policy_path="$(awk -F= '$1 == "rootfs_path" { print $2; exit }' "$lsa_rootfs_policy" 2>/dev/null || true)"
+    case "$lsa_rootfs_policy_path" in
+        /*) LSA_CHROOT_DIR="$lsa_rootfs_policy_path" ;;
+        *) LSA_CHROOT_DIR="${CHROOT_DIR:-/data/local/linux}" ;;
+    esac
+fi
+export LSA_CHROOT_DIR
 : "${LSA_RUNTIME_DIR:=${RUNTIME_DIR:-$LSA_START_BASE/runtime}/capability-framework}"
 : "${LSA_OVERRIDE_DIR:=$LSA_START_BASE/state}"
 : "${LSA_BACKEND_REJECTIONS_FILE:=$LSA_OVERRIDE_DIR/backend-rejections.tsv}"

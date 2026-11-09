@@ -273,7 +273,15 @@ class Inventory:
         # framework-level signal and never makes the inventory depend on the
         # health of that service.
         pm = command_path("pm")
-        code, output, error = run([pm, "list", "features"], timeout=2.0, limit=65536) if pm else (127, "", "pm unavailable")
+        # On some older Android releases /system/bin/pm is a shell wrapper
+        # rather than a directly executable ELF.  That wrapper also expects
+        # the Android system PATH, whereas LSA runs from Termux. Launch it
+        # through Android's shell with that PATH restored so this remains a
+        # read-only capability probe across both implementations.
+        pm_command = [pm, "list", "features"] if pm else []
+        if pm and pm.startswith(("/system/bin/", "/vendor/bin/")) and os.path.isfile("/system/bin/sh"):
+            pm_command = ["/system/bin/sh", "-c", 'PATH=/system/bin:/vendor/bin:$PATH; export PATH; exec "$@"', "sh", pm, "list", "features"]
+        code, output, error = run(pm_command, timeout=2.0, limit=65536) if pm else (127, "", "pm unavailable")
         lower = output.lower()
         aware_feature = "android.hardware.wifi.aware" in lower
         if code == 0:

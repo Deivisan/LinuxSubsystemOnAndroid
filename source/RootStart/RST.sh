@@ -46,7 +46,43 @@ case "${1:-}" in
   *) printf '%s\n' "usage: $0 [--daemon]" >&2; exit 64 ;;
 esac
 
-log(){ printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+rootstart_console_emit(){
+  local level="$1" message="$2" package="com.phsphorus.lsa.x11" timestamp
+  timestamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  message="${message//$'\r'/ }"
+  message="${message//$'\n'/ }"
+  message="${message//$'\t'/ }"
+  message="${message:0:900}"
+  # The deployment console persists status after a crash, so never forward a
+  # future assignment-shaped credential into its user-facing history.
+  case "$message" in
+    *password=*|*password:*|*PASSWORD=*|*PASSWORD:*|*secret=*|*secret:*|*token=*|*token:*)
+      message='sensitive runtime detail withheld'
+      ;;
+  esac
+  /system/bin/pm path "$package" >/dev/null 2>&1 || return 0
+  /system/bin/am broadcast --user 0 -a "$package.LSA_DEPLOY_EVENT" -p "$package" \
+    --es timestamp "$timestamp" --es level "$level" \
+    --es phase rootstart --es message "$message" >/dev/null 2>&1 || true
+}
+
+log(){
+  local message="$*" level=INFO
+  case "$message" in
+    *FATAL*|*ERROR*|*" unavailable"*) level=ERROR ;;
+    *WARNING*) level=WARNING ;;
+  esac
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$message"
+  rootstart_console_emit "$level" "$message"
+}
+
+rootstart_fatal(){
+  local status="$?"
+  trap - ERR
+  log "FATAL: RootStart stopped unexpectedly (exit=$status line=${BASH_LINENO[0]:-unknown})"
+  exit "$status"
+}
+trap rootstart_fatal ERR
 
 stop_started_services(){ local i svc; for ((i=${#STARTED_SERVICES[@]}-1; i>=0; i--)); do svc="${STARTED_SERVICES[$i]}"; if [ -x "$svc/stop.sh" ]; then log "RootStart: stopping $(basename "$svc")"; "$svc/stop.sh" || true; fi; done; }
 

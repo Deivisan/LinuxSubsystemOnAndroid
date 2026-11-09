@@ -19,7 +19,7 @@ backend_camera_android_mjpeg_status() {
     local response
     response="$("$LSA_TERMUX_PREFIX/bin/python" "$LSA_ANDROID_CAPTURE_CONTROL" camera status 2>/dev/null)" || { printf STOPPED; return 0; }
     case "$response" in
-        *'"camera_active":true'*) printf RUNNING ;;
+        *'"camera_active":true'*'"frame_generation":'[1-9]*) printf RUNNING ;;
         *) printf STOPPED ;;
     esac
 }

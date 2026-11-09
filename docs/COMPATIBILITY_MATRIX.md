@@ -9,6 +9,21 @@ records the strongest evidence actually obtained on the named device.
 - **Witnessed** means a real Linux-facing data path was exercised.
 - A pass on one phone is never a portable support claim for every Android device.
 
+## 1.4.1.31SEWUP#CoreCompatPreview — release-specific status
+
+This is an **unstable preview**. The device rows below are retained as
+historical evidence from earlier LSA work; they do not certify this exact
+preview build.
+
+| Module | Current preview result | Scope |
+|---|---|---|
+| Sensors | **CONFIRMED NON-WORKING** | The only confirmed functional result for this preview so far. Root cause and recovery validation remain open. |
+| All other modules | **NOT YET VALIDATED** | In-depth N6000 and challenger qualification has not been completed for this release. Earlier PASS/FAIL rows below remain historical witnesses only. |
+
+Do not deploy this preview as a stable replacement. Capture fresh
+application-level evidence before promoting any module result into this
+release-specific table.
+
 ## Blackview N6000 — Android 13 / API 33 / arm64
 
 | Module | Provider -> backend | Evidence | Result | Still needed |
@@ -46,6 +61,55 @@ AEC remains unavailable until the Android capture provider owns an
 set in `config/config.sh` as `LSA_AUDIO_AEC_BACKEND`: `auto`, `pulseaudio`,
 `android`, or `off`. Explicit `android` currently leaves the raw endpoints in
 place rather than claiming an effect that does not exist.
+
+## Samsung SM-J337P (`j3topeltespr`) — Android 9 / API 28 / armv7
+
+This is a generic fresh-install challenger. It has a 32-bit ARM Termux
+userspace, maps to Debian `armhf`, runs SELinux Enforcing, and provides Android
+root. The rows below intentionally report deployment evidence only: no LSA
+module is called working on this fresh attempt until a complete rootfs starts.
+
+| Area | Provider -> backend | Evidence | Result | Still needed |
+|---|---|---|---|---|
+| Deployment baseline | Generic LSADeploy | Android root, Termux identity/group handoff, architecture normalization, and rootfs storage preflight completed without a model-specific provider. | **PASS / PROBED** | Complete a fresh generic rootfs and normal first startup |
+| Deploy archive launch | Generic LSADeploy ZIP | A verified ZIP extraction did not retain `deploy.sh`'s execute bit, so direct `./deploy.sh` failed before installation. | **PARTIAL** | Use the documented `chmod +x` or Termux-Bash invocation; no rootfs involved |
+| Rootfs bootstrap | Termux `debootstrap` -> one-stage Proot | A deployment left a superficially populated Debian rootfs, but package-owned `groupadd` and `useradd` were one-byte files. The integrity gate rejected it before desktop-user provisioning. | **FAIL** — generic bootstrap integrity | Replace the corrupt path; retained as local failure `1.4.1.11_proot-second-stage-corruption` |
+| Rootfs bootstrap | Termux `debootstrap --foreign` -> native chroot second stage | The extracted Debian shell and account binaries were valid, but the copied second-stage script used a Termux-only shebang and failed before execution inside chroot. | **FAIL** — generic launch contract | Witness the corrected Debian-shell invocation; retained as local failure `1.4.1.12_native-second-stage-exec-failure` |
+| Rootfs bootstrap | Proot-backed foreign first stage -> native second stage | After the shebang fix, Termux's absolute hard-link conversion broke Debian's `perl` link inside chroot. `pkgdetails` could not run. | **FAIL** — generic rootfs link layout | Witness exact-rootfs symlink rebasing before the native stage; retained as local failure `1.4.1.13_native-link2symlink-perl` |
+| Rootfs post-stage integrity | Cached Debian package payload repair | The completed native stage retained a valid package database and exact cached `coreutils`, `dpkg`, and `passwd` archives, but Debian minbase lacked `tar`, so its own `dpkg-deb -x` could not repair payloads. | **FAIL** — repair-tool dependency | Use Termux's root-owned archive extractor; local failure `1.4.1.21_rootfs-repair-missing-tar` |
+| Rootfs post-stage integrity | Cached Debian payload repair via Termux `dpkg-deb` | Re-extracted the mismatched installed package payloads from the rootfs's own cache, passed the complete checksum scan, and passed the strict `dpkg-query`/`groupadd`/`useradd`/`chpasswd` verifier. | **PASS / PROBED** | Complete the post-start health check and Linux data-path qualification |
+| Desktop account | LSADeploy -> default `user` | Fresh rootfs automatically created the default account and a real Debian `su - user` session reported `uid=1000(user)`. | **PASS / PROBED** | Interactive X11 desktop and application-session check |
+| Termux:API baseline | Android `com.termux.api` -> Termux client | On October 29, `termux-battery-status` returned a real Android battery report. Android logged `com.termux.api/.TermuxApiReceiver` starting and `TermuxAPIApplication AppInit`; no current Termux:API error was observed. | **PASS / WITNESSED** | Exercise the camera and location providers through the running LSA stack |
+
+The failed rootfs copies were archived with hashes in the local challenger
+evidence ledger and then deleted from the phone only after verifying that they
+were not mounted or in use. They are diagnostic artifacts, not a support claim.
+
+## Samsung SM-T580 (`gtaxlwifi`) — Android 8.1 / API 27 / armv7
+
+This began as a Termux-only rooted challenger. It has a 32-bit ARM Termux
+userspace, maps to Debian `armhf`, and runs SELinux Enforcing. The fresh
+bootstrap history below is retained because it exposed generic deployment
+assumptions. A later LSA 1.4.1.27 test deployment produced a Trixie rootfs and
+the default Debian desktop user; current module results are listed separately
+and do not turn the earlier failures into non-events.
+
+| Area | Provider -> backend | Evidence | Result | Still needed |
+|---|---|---|---|---|
+| Deployment baseline | Generic LSADeploy | Root handoff and the Termux architecture/group baseline were observed. No model-specific adapter was introduced. | **PROBED** | Run the unmodified deployer, then collect framework and real data-path results |
+| Root-shell bootstrap | Generic LSADeploy | This device's Android `su` did not preserve Termux PATH; early target discovery could not find `awk`. | **FAIL** — generic root environment | Re-run with early Termux PATH bootstrap; local failure `1.4.1.13_root-path-bootstrap` |
+| Optional tool isolation | Generic LSADeploy | The fresh Termux mirror lacked `iw`. A single package request then prevented Python and the core stack from installing. | **FAIL** — generic dependency policy | Re-run with optional Wireless tooling isolated; local failure `1.4.1.14_optional-iw-blocked-bootstrap` |
+| SSH-safe package setup | Generic LSADeploy | A request that explicitly upgraded an already-working Bash disrupted the SSH login wrapper while Python was being installed. | **FAIL** — generic deployment safety | Recover the tablet's local Termux shell, then re-run the missing-tool-only bootstrap; local failure `1.4.1.15_bash-self-upgrade-disrupted-ssh` |
+| Rootfs and desktop account | Generic LSADeploy -> native Debian `armhf` | The 1.4.1.27 deployment has a complete Trixie rootfs and the generated desktop account `user` (UID 1000). | **PASS / PROBED** | Repeat from the current deployer without retaining an existing rootfs |
+| Termux private-file labels | Generic LSADeploy -> Termux bootstrap | Root-context package/extraction work created files with bare `app_data_file:s0`, preventing the real Termux app from executing Python and Termux:API commands under Enforcing. Relabelling from Termux Bash's live MCS-qualified label restored them. | **WITNESSED RECOVERY** | Re-run a clean deployment with the generic reference-label repair now in source |
+| Termux:API activation | Generic LSADeploy -> `com.termux.api` | The exact APK and camera permission existed, but API commands waited while Samsung policy restricted its stopped receiver. A launcher activation made battery status and camera enumeration return. | **WITNESSED RECOVERY** | Re-run with the new post-install launcher initialization |
+| Core runtime | Generic CoreChroot / DeviceNamespace / FUSE / Storage | Current framework report in the active private mount namespace selects CoreChroot Tier A, DeviceNamespace Tier B, FUSE Tier D, and Storage Tier A as running. | **PROBE / LIFECYCLE** | Linux application data-path coverage beyond the sensor check |
+| Audio and display | `android.halaudio` -> `audio.aaudio-halaudio`; `android.termux-x11` -> `display.termux-x11` | Both are selected and running in the current framework report. | **PROBE / LIFECYCLE** | Speaker, microphone, desktop-pixel, restart, and application tests |
+| Sensors | `android.sensorbus` -> `sensors.fuse-iio` | The device has stream/state sensors but no event sensors. The empty-event broker kept all four brokers and both runtime sockets alive; a Debian IIO read returned live accelerometer raw values. | **PASS / WITNESSED** | More sensor classes and application-level IIO tests |
+| Camera | `android.capture` -> camera MJPEG / V4L2 paths | The repaired armhf V4L2 shim compiles in the real Debian rootfs, and Termux:API enumerates both cameras, but `termux-camera-photo` timed out after 25 seconds without a JPEG. The timeout cleanup left zero CameraPhoto descendants. Camera status therefore remains stopped rather than claiming a false positive. | **FAIL — no delivered frame** | Diagnose Android 8 CameraPhoto completion, then retry snapshot, MJPEG, V4L2, and recording |
+| Location | `android.capture` -> `location.android-gpsd` | Selected Tier C but stopped in the current framework report. | **NOT YET TESTED** | Permission/fix and GPSD data-path test |
+| D-Bus | `dbus.system` | Selected Tier C and degraded in the current framework report. | **DEGRADED** | Inspect the privileged-activation boundary and normal bus round trip |
+| DNS / GPU / Wireless / Video encode | Generic module backends | No backend selected in the current framework report. | **UNSUPPORTED ON THIS RUN** | Diagnose prerequisites before treating these as device capability failures |
 
 ## Recording a new device
 

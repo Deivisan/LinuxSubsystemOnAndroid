@@ -15,6 +15,22 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+/*
+ * On 32-bit glibc builds, _FILE_OFFSET_BITS=64 aliases these public names to
+ * their *64 variants.  This preload library intentionally exports both ABI
+ * spellings; leaving the aliases active turns open/open64, openat/openat64,
+ * and mmap/mmap64 into duplicate C definitions on armhf.
+ */
+#ifdef open
+#undef open
+#endif
+#ifdef openat
+#undef openat
+#endif
+#ifdef mmap
+#undef mmap
+#endif
+
 #define LSA_CAMERA_PATH "/dev/video0"
 #define LSA_CAMERA_ALIAS "/dev/lsa-camera"
 #define LSA_CAMERA_HOST "127.0.0.1"

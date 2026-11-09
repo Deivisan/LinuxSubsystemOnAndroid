@@ -16,7 +16,7 @@ It never relies on an adjacent source checkout at deployment time.
 The release contains exact, checksum-pinned Android application assets:
 
 - Termux:API `com.termux.api`, version `0.53.0` / code `1002`
-- LSA X11 `com.phsphorus.lsa.x11`, version `1.03.01-0fff278-07.09.26` / code `15`
+- LSA X11 `com.phsphorus.lsa.x11`, version `1.03.01-0fff278-28.10.26` / code `15`
 
 The LSA X11 artifact is rebuilt from the recorded designated workspace and
 retains the prior APK signing certificate. Its checksum, workspace revision,

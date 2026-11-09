@@ -1,0 +1,9 @@
+#!/data/data/com.termux/files/usr/bin/bash
+DNS_MODULE_BASE="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+source "$DNS_MODULE_BASE/lib/dns.sh"
+backend_dns_android_network_probe() { local servers; servers="$(lsa_dns_android_resolvers)"; [ -n "$servers" ] || { printf 'Android active-network DNS is unavailable'; return 3; }; printf 'Android active-network DNS discovered'; }
+backend_dns_android_network_start() { local servers; servers="$(lsa_dns_android_resolvers)"; lsa_dns_write_resolv dns.android-network B "$servers" && printf 'rootfs uses Android active-network DNS'; }
+backend_dns_android_network_stop() { [ "$(lsa_dns_state_backend 2>/dev/null || true)" != dns.android-network ] || rm -f "$LSA_DNS_STATE_FILE"; printf 'Android DNS tier stopped'; }
+backend_dns_android_network_status() { [ "$(lsa_dns_state_backend 2>/dev/null || true)" = dns.android-network ] && printf RUNNING || printf STOPPED; }
+backend_dns_android_network_health() { lsa_dns_rootfs_lookup && printf 'rootfs lookup through Android DNS succeeded' || { printf 'rootfs DNS lookup failed'; return 1; }; }
+lsa_backend_register dns.android-network DNS B 82000 'capability.linux.chroot' 'capability.dns.rootfs' backend_dns_android_network_probe backend_dns_android_network_start backend_dns_android_network_stop backend_dns_android_network_status ANDROID_GENERIC NO backend_dns_android_network_health

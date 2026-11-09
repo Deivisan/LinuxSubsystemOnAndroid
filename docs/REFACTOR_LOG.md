@@ -16,7 +16,7 @@
 
 ## 2026-09-05 — full decomposition pass
 
-- Declared the repository's `source/` directory the sole canonical LSA runtime source tree. Moved generated/cache/checkpoint material outside the repository and preserved Workshop history in place.
+- Declared `D:\db\Software\Codex\Terp\LSALIVE` the sole canonical LSA source tree. Moved clear generated/cache/checkpoint material under `Terp\tmp` and preserved Workshop history in place.
 - Moved rootfs mount implementations into CoreChroot, DeviceNamespace, Storage, GPUBridge, and HALAgent owners. `ModChroot.sh` now supplies dependency order only; `mounts.d` no longer owns the architecture.
 - Moved the actual SensorBus-to-IIO implementation into `Modules/Sensors/implementation`, including injector, FUSE proxy, registry, stream/state/event brokers, and ioctl shim. Removed its legacy lifecycle hooks from canonical source and gave the backend direct start/stop ownership.
 - Added the Android-generic, Termux-user Capture provider. Camera now exposes loopback MJPEG/snapshot and Location exposes GPSD JSON. The Camera and Location backends activate these normal Linux-facing endpoints directly; Camera/Location acquisition was removed from `androidctl` and HALAgent command paths.

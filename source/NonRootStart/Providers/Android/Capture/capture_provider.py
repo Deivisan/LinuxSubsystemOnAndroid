@@ -48,6 +48,38 @@ def bounded_float(name: str, default: float, minimum: float, maximum: float) -> 
     return max(minimum, min(value, maximum))
 
 
+def run_bounded_command(command: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
+    """Run an Android helper without leaving descendants behind on timeout."""
+    process = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        # termux-camera-photo is a shell wrapper that starts termux-api.  Killing
+        # only the wrapper leaves the API request orphaned, which can multiply
+        # until Android is overwhelmed.  A dedicated process group makes the
+        # timeout cover the entire request, not just its first shell process.
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.communicate()
+        raise RuntimeError(f"{Path(command[0]).name} timed out after {timeout:.0f}s") from exc
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
 # Termux:API supplies still JPEGs.  Keep the Linux-facing stream modest enough
 # for ordinary V4L2 consumers; the unscaled Android capture can exceed 9 MB per
 # frame on the N6000.  Set the dimension to 0 only when full-resolution stills
@@ -208,6 +240,7 @@ class ProviderState:
             scaled_path.unlink(missing_ok=True)
 
     def camera_worker(self) -> None:
+        failures = 0
         while self.running:
             with self.condition:
                 while self.running and not self.camera_active:
@@ -222,19 +255,16 @@ class ProviderState:
                 if CAMERA_ID:
                     command.extend(["-c", CAMERA_ID])
                 command.append(str(capture_path))
-                result = subprocess.run(
-                    command,
-                    capture_output=True,
-                    text=True,
-                    timeout=25,
-                )
+                result = run_bounded_command(command, 25)
                 if result.returncode != 0 or not capture_path.is_file():
                     detail = (result.stderr or result.stdout or "camera command failed").strip()
                     raise RuntimeError(detail)
                 payload, width, height, scaled = self.normalise_camera_frame(capture_path)
                 self.publish_frame(payload, width, height, scaled)
                 captured = True
+                failures = 0
             except Exception as exc:  # The next interval may recover permission/device state.
+                failures = min(failures + 1, 6)
                 with self.condition:
                     self.last_camera_error = str(exc)
                     self.condition.notify_all()
@@ -243,7 +273,12 @@ class ProviderState:
             # A failed Android capture should not spin.  Successful captures
             # begin the next still request promptly; Camera2/MediaCodec can
             # replace this source later without changing Linux endpoints.
-            time.sleep(CAMERA_CAPTURE_INTERVAL if captured else max(1.0, CAMERA_CAPTURE_INTERVAL))
+            if captured:
+                time.sleep(CAMERA_CAPTURE_INTERVAL)
+            else:
+                # A denied or wedged Android camera must not turn into a hot
+                # retry loop.  Back off while retaining automatic recovery.
+                time.sleep(min(30.0, max(1.0, CAMERA_CAPTURE_INTERVAL) * (2 ** (failures - 1))))
 
     def location(self) -> dict[str, object] | None:
         if not self.location_active:
@@ -252,12 +287,7 @@ class ProviderState:
             if self.last_location and time.monotonic() - self.last_location_at < 1.0:
                 return self.last_location
             try:
-                result = subprocess.run(
-                    [str(LOCATION_COMMAND), "-p", "gps", "-r", "once"],
-                    capture_output=True,
-                    text=True,
-                    timeout=25,
-                )
+                result = run_bounded_command([str(LOCATION_COMMAND), "-p", "gps", "-r", "once"], 25)
                 if result.returncode != 0 or not result.stdout.strip():
                     return None
                 value = json.loads(result.stdout)

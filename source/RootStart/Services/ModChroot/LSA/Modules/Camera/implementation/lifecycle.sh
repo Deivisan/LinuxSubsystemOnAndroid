@@ -55,7 +55,17 @@ stop(){ "$TERMUX_PYTHON" "$CAPTURE_CONTROL" camera stop || true; }
 
 status(){
   response="$("$TERMUX_PYTHON" "$CAPTURE_CONTROL" camera status 2>/dev/null)" || { printf STOPPED; return 0; }
-  if [ -f "$CHROOT_DIR$LIBRARY" ] && printf '%s' "$response" | grep -q '"camera_active":true'; then printf RUNNING; else printf STOPPED; fi
+  # An accepted control request is not a working Linux camera.  Do not claim
+  # the V4L2 bridge is running until the Android provider has delivered an
+  # actual JPEG frame for its MJPEG data path.
+  if [ -f "$CHROOT_DIR$LIBRARY" ] &&
+     printf '%s' "$response" | grep -q '"camera_active":true' &&
+     printf '%s' "$response" | grep -Eq '"frame_generation":[1-9][0-9]*'
+  then
+    printf RUNNING
+  else
+    printf STOPPED
+  fi
 }
 
 case "${1:-}" in

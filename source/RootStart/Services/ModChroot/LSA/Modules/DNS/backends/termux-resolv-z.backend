@@ -1,0 +1,9 @@
+#!/data/data/com.termux/files/usr/bin/bash
+DNS_MODULE_BASE="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+source "$DNS_MODULE_BASE/lib/dns.sh"
+backend_dns_termux_resolv_probe() { local servers; servers="$(lsa_dns_termux_resolvers)"; [ -n "$servers" ] || { printf 'Termux resolver file has no usable nameserver'; return 3; }; printf 'Termux resolver file has usable nameserver(s)'; }
+backend_dns_termux_resolv_start() { local servers; servers="$(lsa_dns_termux_resolvers)"; lsa_dns_write_resolv dns.termux-resolv Z "$servers" && printf 'rootfs uses Termux resolver file'; }
+backend_dns_termux_resolv_stop() { [ "$(lsa_dns_state_backend 2>/dev/null || true)" != dns.termux-resolv ] || rm -f "$LSA_DNS_STATE_FILE"; printf 'Termux DNS tier stopped'; }
+backend_dns_termux_resolv_status() { [ "$(lsa_dns_state_backend 2>/dev/null || true)" = dns.termux-resolv ] && printf RUNNING || printf STOPPED; }
+backend_dns_termux_resolv_health() { lsa_dns_rootfs_lookup && printf 'rootfs lookup through Termux resolver succeeded' || { printf 'rootfs DNS lookup failed'; return 1; }; }
+lsa_backend_register dns.termux-resolv DNS Z 10000 'capability.linux.chroot' 'capability.dns.rootfs' backend_dns_termux_resolv_probe backend_dns_termux_resolv_start backend_dns_termux_resolv_stop backend_dns_termux_resolv_status ANDROID_GENERIC NO backend_dns_termux_resolv_health

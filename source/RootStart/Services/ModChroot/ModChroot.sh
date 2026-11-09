@@ -44,6 +44,14 @@ fi
 
 log_init
 
+modchroot_fatal() {
+  local status="$?"
+  trap - ERR
+  log "FATAL: ModChroot stopped unexpectedly (exit=$status line=${BASH_LINENO[0]:-unknown})"
+  exit "$status"
+}
+trap modchroot_fatal ERR
+
 # The framework observes and selects existing implementations during this
 # migration.  It deliberately does not replace the proven lifecycle calls
 # below; descriptors expose those calls as capability-backed backends.
@@ -102,6 +110,8 @@ rm -f \
   "$HALAUDIO_PID_FILE" \
   "$UNSAFE_SUDO_PID_FILE" \
   "$TEARDOWN_LOCK" \
+  "$DEBIAN_BASELINE_STATE_FILE" \
+  "$RUNTIME_READY_STATE_FILE" \
   2>/dev/null || true
 
 trap 'teardown_all' EXIT
@@ -178,12 +188,12 @@ fi
 
 if declare -F lsa_unsafe_sudo_install_rootfs >/dev/null 2>&1; then
   lsa_unsafe_sudo_install_rootfs || log "unsafe-sudo: rootfs injection failed; ordinary sudo stays unavailable"
-  lsa_unsafe_sudo_start || log "unsafe-sudo: daemon failed to start; ordinary sudo stays unavailable"
 fi
 
 if [ "$LSA_FRAMEWORK_ENABLED" = 1 ]; then
   lsa_framework_refresh post-mount || log "framework: post-mount refresh failed; compatibility lifecycle continues"
   lsa_framework_lifecycle_module start Storage || log "framework: Storage activation unavailable"
+  lsa_framework_lifecycle_module start DNS || log "framework: DNS activation unavailable"
   lsa_framework_refresh_runtime
   lsa_framework_write_state post-mount-active
 else
@@ -196,12 +206,39 @@ fi
 # =========================
 # DNS
 # =========================
-# RootStart owns the local resolver on 127.0.0.1:53.
-# ModChroot only configures the disposable rootfs to use it.
-write_resolv_to_local_stub
+# DNS is selected before package provisioning. The framework uses local LSA
+# DNS when it is alive, otherwise Android active-network DNS, then Termux's
+# resolver file. The compatibility selector retains the same ladder if the
+# framework is unavailable.
+if [ "$LSA_FRAMEWORK_ENABLED" != 1 ]; then
+  lsa_dns_apply_best_effort || log "dns: resolver selection unavailable"
+fi
 
 # Debian-family provisioning requires the final chroot DNS path to exist.
 run_hooks post-network
+
+# Debian's real sudo package and its sudo group are provisioned above.  Start
+# the deliberately unsafe compatibility daemon only after its configured
+# account has been explicitly added to that group, so the daemon receives the
+# current supplementary-group set when it drops into the desktop user.
+if declare -F lsa_unsafe_sudo_authorize_user >/dev/null 2>&1; then
+  if lsa_unsafe_sudo_authorize_user; then
+    lsa_unsafe_sudo_start || log "unsafe-sudo: daemon failed to start; ordinary sudo stays unavailable"
+  else
+    log "unsafe-sudo: Debian authorization is unavailable; warning wrapper remains inert"
+  fi
+fi
+
+# Root providers are intentionally attempted before ModChroot so an existing
+# installation can publish display services as early as possible. A fresh
+# Debian bootstrap, however, may not acquire its X11 support files until the
+# package hook above completes. Retry the idempotent Termux:X11 lifecycle once
+# here so a provider deferred during the pre-bootstrap attempt becomes usable
+# during the same deployment.
+termux_x11_lifecycle="${LSA_ROOTSTART_BASE:-/data/local/RootStart}/Providers/Android/TermuxX11/lifecycle.sh"
+if [ "${TERMUX_X11_ENABLE:-1}" = 1 ] && [ -x "$termux_x11_lifecycle" ]; then
+  "$termux_x11_lifecycle" start || log "display: Termux:X11 provider remains unavailable after rootfs provisioning"
+fi
 
 if [ "$LSA_FRAMEWORK_ENABLED" = 1 ]; then
   lsa_framework_refresh post-network || log "framework: post-network refresh failed; compatibility lifecycle continues"
@@ -226,7 +263,7 @@ if [ "$LSA_FRAMEWORK_ENABLED" = 1 ]; then
 else
   "$BASE/LSA/Modules/Audio/implementation/lifecycle.sh" start || log "audio: module activation unavailable"
 fi
-vnc_start
+vnc_start || log "vnc: ERROR unexpected launcher failure; continuing to the :0 desktop"
 
 run_hooks pre-enter
 
@@ -260,6 +297,20 @@ fi
 
 # Start the installed desktop on the canonical Termux:X11 display.
 desktop_start
+
+# A foreground deployment launches RootStart through a persistent PTY, so the
+# deployer cannot infer usable readiness merely from that supervisor staying
+# alive. This marker is written only after package provisioning and all normal
+# module activation above have returned. It is deliberately outside the
+# disposable rootfs for reliable deployment diagnostics.
+{
+  printf 'status\tREADY\n'
+  printf 'rootfs\t%s\n' "$CHROOT_DIR"
+  printf 'session_mode\t%s\n' "$CHROOT_SESSION_MODE"
+  printf 'timestamp\t%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+} > "$RUNTIME_READY_STATE_FILE"
+chmod 600 "$RUNTIME_READY_STATE_FILE" 2>/dev/null || true
+log "runtime: ready marker written"
 
 # =========================
 # CHROOT SESSION

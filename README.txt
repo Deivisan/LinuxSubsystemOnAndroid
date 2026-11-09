@@ -16,9 +16,10 @@ Before installing LSA, you need:
 * Internet access for the initial installation
 * Enough free storage for the Debian rootfs and packages
 
-The currently supported/known-good Termux build is:
-
-Termux 0.118.3
+Termux 0.118.3 is the current known-good test baseline. It is not a
+hard deployment requirement. LSADeploy validates the Termux installation,
+root handoff, architecture, and required command capabilities on the target
+device, then attempts deployment when those requirements are satisfied.
 
 LSADeploy includes the Android-side support applications it needs, including
 Termux:API and LSA-X11. The deployer installs or updates these automatically
@@ -106,6 +107,35 @@ A normal full installation will automatically:
 
 The installer is designed so that an existing valid installation can be
 upgraded rather than requiring the user to manually remove it first.
+
+# ROOTFS STORAGE
+
+Before a full deployment changes LSA payloads, the installer records the
+selected rootfs filesystem's free space and lists mounted removable/adopted
+storage candidates. It requires at least 2 GiB free for a new Debian rootfs
+and reports when the target is below the 4 GiB recommended working space.
+
+An Android portable SD card is often FAT/exFAT mounted under `/storage` with
+`noexec`; that cannot hold a Debian rootfs directly. A listed SD or adopted
+storage target is accepted only after LSA proves it supports root ownership,
+symbolic links, and executing a temporary probe file. This prevents a long
+bootstrap from failing later on an Android public-storage filesystem.
+
+The default target is:
+
+```
+/data/local/linux
+```
+
+To deliberately use a compatible mounted filesystem instead, set an absolute
+target before launching the deployer:
+
+```
+LSA_ROOTFS=/mnt/expand/<volume-id>/LSA-rootfs ./deploy.sh
+```
+
+The selected path is stored in root-owned LSA state and used by later normal
+starts. Do not remove the selected volume while LSA is running.
 
 # LINUX DESKTOP ACCOUNT
 

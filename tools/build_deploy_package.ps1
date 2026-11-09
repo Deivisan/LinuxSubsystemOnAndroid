@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param()
+param(
+    [string]$ReleaseDirectory = 'LSADeploy'
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -9,7 +11,12 @@ $sourceRoot = Join-Path $packageRoot 'source'
 $assetsRoot = Join-Path $packageRoot 'assets'
 $deployTemplate = Join-Path $packageRoot 'deploy'
 $lsaX11Workspace = Join-Path $terpRoot 'lsa-x11'
-$releaseRoot = Join-Path $terpRoot 'LSADeploy'
+if ([string]::IsNullOrWhiteSpace($ReleaseDirectory) -or
+    [System.IO.Path]::GetFileName($ReleaseDirectory) -ne $ReleaseDirectory -or
+    $ReleaseDirectory -in @('.', '..')) {
+    throw 'ReleaseDirectory must be one safe directory name beneath the Terp root.'
+}
+$releaseRoot = Join-Path $terpRoot $ReleaseDirectory
 $tmpRoot = Join-Path $terpRoot 'tmp'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $buildRoot = Join-Path $tmpRoot "package-builds\$stamp"
@@ -39,6 +46,7 @@ foreach ($required in @(
     (Join-Path $packageRoot 'LICENSES\GPL-3.0.txt'),
     (Join-Path $packageRoot 'manifest\SOURCES.tsv'),
     (Join-Path $packageRoot 'manifest\LSA-X11-BUILD.tsv'),
+    (Join-Path $packageRoot 'docs\RELEASE_NOTES_1.4.1.31SEWUP_CoreCompatPreview.md'),
     (Join-Path $lsaX11Workspace 'LICENSE'),
     (Join-Path $lsaX11Workspace 'gradlew'),
     (Join-Path $sourceRoot 'RootStart\Services\ModChroot\LSA\Framework\architecture-normalize.sh'),
@@ -74,6 +82,24 @@ function Get-RelativePath {
     $baseUri = New-Object System.Uri(($Base.TrimEnd('\') + '\'))
     $pathUri = New-Object System.Uri($Path)
     return [System.Uri]::UnescapeDataString($baseUri.MakeRelativeUri($pathUri).ToString()).Replace('\', '/')
+}
+
+function Get-LsaSha256 {
+    param([Parameter(Mandatory)][string]$Path)
+
+    # See build_package.ps1.  This deliberately avoids relying on cmdlet
+    # module autoloading inside nested release-build script scopes.
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $hasher = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            return ([System.BitConverter]::ToString($hasher.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $hasher.Dispose()
+        }
+    } finally {
+        $stream.Dispose()
+    }
 }
 
 function Assert-CleanCanonicalInputs {
@@ -126,6 +152,7 @@ Copy-Item -LiteralPath (Join-Path $packageRoot 'payload\RootStart.tar'), (Join-P
 Copy-Item -LiteralPath (Join-Path $deployTemplate 'deploy.sh') -Destination (Join-Path $stageRoot 'deploy.sh')
 Copy-Item -LiteralPath (Join-Path $packageRoot 'VERSION') -Destination (Join-Path $stageRoot 'VERSION')
 Copy-Item -LiteralPath (Join-Path $packageRoot 'README.txt') -Destination (Join-Path $stageRoot 'README.txt')
+Copy-Item -LiteralPath (Join-Path $packageRoot 'docs\RELEASE_NOTES_1.4.1.31SEWUP_CoreCompatPreview.md') -Destination (Join-Path $stageRoot 'RELEASE_NOTES.md')
 Copy-Item -LiteralPath (Join-Path $packageRoot 'LICENSE'), (Join-Path $packageRoot 'NOTICE'), (Join-Path $packageRoot 'THIRD_PARTY_NOTICES.md'), (Join-Path $packageRoot 'SOURCE_AVAILABILITY.md') -Destination $stageRoot
 Copy-Item -LiteralPath (Join-Path $packageRoot 'LICENSES\Apache-2.0.txt'), (Join-Path $packageRoot 'LICENSES\GPL-3.0.txt') -Destination (Join-Path $stageRoot 'LICENSES')
 Copy-Item -LiteralPath (Join-Path $packageRoot 'manifest\LSA-X11-BUILD.tsv') -Destination (Join-Path $stageRoot 'manifest\LSA-X11-BUILD.tsv')
@@ -141,7 +168,7 @@ foreach ($app in $apps) {
     $input = Join-Path $assetsRoot $app.file
     $output = Join-Path $stageRoot "apps\$($app.file)"
     if (-not (Test-Path -LiteralPath $input)) { throw "Bundled application input is missing: $input" }
-    $actual = (Get-FileHash -LiteralPath $input -Algorithm SHA256).Hash.ToLower()
+    $actual = Get-LsaSha256 -Path $input
     if ($actual -ne $app.sha256.ToLower()) {
         throw "Bundled application checksum differs from approved metadata: $($app.file)"
     }
@@ -204,7 +231,7 @@ foreach ($requiredSourceEntry in @("lsa-x11-workspace-$lsaX11ShortRevision/LICEN
         throw "LSA-X11 source snapshot is missing required source file: $requiredSourceEntry"
     }
 }
-$lsaX11SourceArchiveHash = (Get-FileHash -LiteralPath $lsaX11SourceArchive -Algorithm SHA256).Hash.ToLower()
+$lsaX11SourceArchiveHash = Get-LsaSha256 -Path $lsaX11SourceArchive
 
 Copy-Item -LiteralPath (Join-Path $packageRoot 'manifest\SOURCES.tsv') -Destination (Join-Path $stageRoot 'manifest\SOURCES.tsv')
 $tab = [string][char]9
@@ -223,7 +250,7 @@ $tab = [string][char]9
 
 $payloadEntries = @('payload/RootStart.tar', 'payload/NonRootStart.tar', 'bootstrap/wireless/lsa-nl80211-arm64', 'bootstrap/wireless/lsa-nl80211-armv7', 'bootstrap/mountns/lsa-mountns-arm64', 'bootstrap/mountns/lsa-mountns-armv7', 'bootstrap/mountns/lsa-mountns-x86', 'bootstrap/mountns/lsa-mountns-x86_64') + ($apps | ForEach-Object { "apps/$($_.file)" })
 $checksumLines = foreach ($relative in $payloadEntries) {
-    $hash = (Get-FileHash -LiteralPath (Join-Path $stageRoot $relative.Replace('/', '\')) -Algorithm SHA256).Hash.ToLower()
+    $hash = Get-LsaSha256 -Path (Join-Path $stageRoot $relative.Replace('/', '\'))
     "$hash  $relative"
 }
 $checksumLines | Set-Content -LiteralPath (Join-Path $stageRoot 'manifest\PAYLOAD-SHA256SUMS')
@@ -340,7 +367,7 @@ if ($forbiddenPayload | Where-Object { $_ -match '(^|/)\.\.(/|$)|^/' }) {
 }
 
 foreach ($required in @(
-    'deploy.sh', 'VERSION', 'README.txt', 'payload/RootStart.tar', 'payload/NonRootStart.tar',
+    'deploy.sh', 'VERSION', 'README.txt', 'RELEASE_NOTES.md', 'payload/RootStart.tar', 'payload/NonRootStart.tar',
     'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'SOURCE_AVAILABILITY.md',
     'LICENSES/Apache-2.0.txt', 'LICENSES/GPL-3.0.txt',
     'apps/termux-api.apk', 'apps/lsa-x11.apk', 'apps/README.md',

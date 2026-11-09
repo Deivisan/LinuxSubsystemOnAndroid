@@ -8,6 +8,12 @@ STAMP="${1:-$(date -u '+%Y%m%dT%H%M%SZ')}"
 BASE="/data/local/RootStart/tmp/bak-quarantine/$STAMP"
 MANIFEST="$BASE/BAK_QUARANTINE.tsv"
 NOW="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+ROOTFS_POLICY="/data/local/RootStart/Services/ModChroot/state/rootfs.conf"
+ROOTFS="$(awk -F= '$1 == "rootfs_path" { print $2; exit }' "$ROOTFS_POLICY" 2>/dev/null || true)"
+case "$ROOTFS" in
+    /*) ;;
+    *) ROOTFS="/data/local/linux" ;;
+esac
 
 mkdir -p "$BASE"
 printf 'original_path\tquarantine_path\tsize\tsha256\ttimestamp_utc\tclassification\n' >"$MANIFEST"
@@ -39,7 +45,7 @@ quarantine_root() {
 
 quarantine_root RootStart /data/local/RootStart
 quarantine_root NonRootStart /data/data/com.termux/files/home/NonRootStart
-quarantine_root RootfsLSA /data/local/linux/usr/local/lib/lsa
-quarantine_root RootfsHALBridge /data/local/linux/usr/local/lib/halbridge
+quarantine_root RootfsLSA "$ROOTFS/usr/local/lib/lsa"
+quarantine_root RootfsHALBridge "$ROOTFS/usr/local/lib/halbridge"
 
 printf 'quarantine complete: %s\n' "$MANIFEST"

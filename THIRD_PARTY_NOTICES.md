@@ -29,7 +29,7 @@ Android/Termux interfaces; it is not relicensed by LSA.
 ## LSA-X11
 
 `apps/lsa-x11.apk` is LSA-X11, package `com.phsphorus.lsa.x11`, version
-`1.03.01-0fff278-07.09.26` (version code `15`).  LSA-X11 is a GPL-3.0-only
+`1.03.01-0fff278-28.10.26` (version code `15`).  LSA-X11 is a GPL-3.0-only
 derivative of Termux:X11.  It retains GPL-3.0 licensing, and the complete
 license text is included at `LICENSES/GPL-3.0.txt`.
 

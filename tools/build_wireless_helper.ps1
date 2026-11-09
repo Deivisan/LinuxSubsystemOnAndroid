@@ -6,11 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $packageRoot = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $packageRoot 'source\RootStart\Services\ModChroot\LSA\Providers\Android\Wireless\implementation\lsa_nl80211.c'
-$ndkRoot = $env:ANDROID_NDK_ROOT
-if ([string]::IsNullOrWhiteSpace($ndkRoot)) {
-    throw 'Set ANDROID_NDK_ROOT to an Android NDK installation before building the wireless helper.'
-}
-$ndk = Join-Path $ndkRoot 'toolchains\llvm\prebuilt\windows-x86_64\bin'
+$ndk = 'D:\db\Software\Software\AndroidSDK\SDK\ndk\29.0.14206865\toolchains\llvm\prebuilt\windows-x86_64\bin'
 
 if (-not (Test-Path -LiteralPath $source)) { throw "Wireless helper source is missing: $source" }
 foreach ($tool in @('aarch64-linux-android21-clang.cmd', 'armv7a-linux-androideabi21-clang.cmd')) {

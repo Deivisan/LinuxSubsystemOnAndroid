@@ -12,4 +12,4 @@ if ! declare -F debian_family_provision >/dev/null 2>&1; then
     source "$BASE/lib/debian_family.sh"
 fi
 
-debian_family_provision || true
+debian_family_provision

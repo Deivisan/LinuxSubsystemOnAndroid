@@ -369,9 +369,14 @@ def main():
     )
 
     if not event_devices:
-        raise SystemExit(
+        # Stream and state-only Android sensor sets are valid.  Keep an empty
+        # event broker alive so the IIO runtime still publishes its normal
+        # socket and unknown event requests receive ERR, rather than tearing
+        # down all otherwise operational sensor interfaces.
+        print(
             "LSAIIOEventBroker: "
-            "no event devices in registry"
+            "no event devices in registry; exporting empty event broker",
+            flush=True,
         )
 
     os.makedirs(

@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import errno
+import hmac
 import json
 import os
 import pty
@@ -398,8 +399,113 @@ class UnsafeSudoDaemon:
             return "/"
         return peer_cwd[len(rootfs) :]
 
+    def _direct_password_matches(self, password: bytes) -> bool:
+        """Check the configured Debian user's password without exposing it.
+
+        This is only used by the explicitly unsafe direct-root fallback after
+        the caller has already acknowledged the warning in an interactive
+        terminal.  It is not used by the normal setuid-sudo backend.
+        """
+        try:
+            with open("/etc/shadow", encoding="utf-8") as shadow:
+                encoded = next(
+                    (
+                        line.rstrip("\n").split(":", 2)[1]
+                        for line in shadow
+                        if line.split(":", 1)[0] == self.arguments.run_user
+                    ),
+                    "",
+                )
+        except OSError:
+            return False
+        if not encoded or encoded.startswith(("!", "*")):
+            return False
+
+        try:
+            crypt_library = ctypes.CDLL("libcrypt.so.1")
+            crypt_library.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+            crypt_library.crypt.restype = ctypes.c_char_p
+            calculated = crypt_library.crypt(password, encoded.encode("utf-8"))
+        except (OSError, UnicodeError):
+            return False
+        return calculated is not None and hmac.compare_digest(calculated, encoded.encode("utf-8"))
+
+    def _direct_read_password(self) -> bytearray:
+        import termios
+
+        prompt = f"[lsudo] password for {self.arguments.run_user}: ".encode("utf-8", "replace")
+        os.write(2, prompt)
+        original = termios.tcgetattr(0)
+        quiet = original[:]
+        quiet[3] &= ~termios.ECHO
+        termios.tcsetattr(0, termios.TCSANOW, quiet)
+        try:
+            password = bytearray()
+            while len(password) < 1024:
+                block = os.read(0, 1)
+                if not block or block in (b"\n", b"\r"):
+                    break
+                password.extend(block)
+            return password
+        finally:
+            termios.tcsetattr(0, termios.TCSANOW, original)
+            os.write(2, b"\n")
+
+    @staticmethod
+    def _direct_command(command: list[str]) -> tuple[list[str], bool]:
+        command = list(command)
+        if command[:1] == ["--"]:
+            command = command[1:]
+        login = command[:1] in (["-i"], ["--login"])
+        if login:
+            command = command[1:]
+            if not command:
+                return ["/bin/bash", "-l"], True
+        if command[:1] in (["-s"], ["--shell"]):
+            if len(command) != 1:
+                raise RuntimeError("direct-root supports sudo -s only without additional arguments")
+            return ["/bin/bash"], False
+        if not command:
+            raise RuntimeError("direct-root requires a command; use sudo -i for a root shell")
+        if command[0].startswith("-"):
+            raise RuntimeError("direct-root supports sudo -i, sudo -s, or sudo COMMAND")
+        return command, login
+
+    def _direct_root_exec(self, command: list[str]) -> None:
+        password = self._direct_read_password()
+        valid = self._direct_password_matches(bytes(password))
+        password[:] = b"\x00" * len(password)
+        if not valid:
+            os.write(2, b"Sorry, try again.\n")
+            os._exit(1)
+
+        argv, login = self._direct_command(command)
+        if login:
+            os.chdir("/root")
+        os.setgroups([0])
+        os.setgid(0)
+        os.setuid(0)
+        environment = {
+            "HOME": "/root",
+            "LOGNAME": "root",
+            "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "SHELL": "/bin/bash",
+            "TERM": "xterm-256color",
+            "USER": "root",
+            "SUDO_GID": str(self.arguments.allowed_gid),
+            "SUDO_UID": str(self.arguments.allowed_uid),
+            "SUDO_USER": self.arguments.run_user,
+        }
+        os.execvpe(argv[0], argv, environment)
+
     def _child_exec(self, slave_fd: int, command: list[str], working_directory: str) -> None:
         try:
+            # The daemon installs a graceful stop handler. Its forked command
+            # child must not inherit that handler while it is waiting at an
+            # interactive password prompt, or a disconnected client can leave
+            # the child alive indefinitely.
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
             if LIBC.prctl(PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0) != 0:
                 error = ctypes.get_errno()
                 raise OSError(error, os.strerror(error), "PR_SET_PDEATHSIG")
@@ -408,15 +514,16 @@ class UnsafeSudoDaemon:
                 raise OSError(error, os.strerror(error), "CLONE_NEWNS")
             mount(None, "/", MS_REC | MS_PRIVATE)
 
-            # The temporary suid clone exists only in this fork's new mount
-            # namespace.  It vanishes automatically when the sudo process
-            # exits; the desktop/session namespace remains nosuid throughout.
-            lease = RootfsLease(
-                self.arguments.rootfs,
-                f"{self.arguments.stage_root}.job-{os.getpid()}",
-                self.log,
-            )
-            lease.unlock()
+            if self.arguments.execution_mode == "setuid-sudo":
+                # The temporary suid clone exists only in this fork's new mount
+                # namespace. It vanishes automatically when the sudo process
+                # exits; the desktop/session namespace remains nosuid throughout.
+                lease = RootfsLease(
+                    self.arguments.rootfs,
+                    f"{self.arguments.stage_root}.job-{os.getpid()}",
+                    self.log,
+                )
+                lease.unlock()
             os.chroot(self.arguments.rootfs)
             try:
                 os.chdir(working_directory)
@@ -434,6 +541,9 @@ class UnsafeSudoDaemon:
             if slave_fd > 2:
                 os.close(slave_fd)
 
+            if self.arguments.execution_mode == "direct-root":
+                self._direct_root_exec(command)
+
             os.setgroups(self.arguments.run_groups)
             os.setgid(self.arguments.allowed_gid)
             os.setuid(self.arguments.allowed_uid)
@@ -447,7 +557,14 @@ class UnsafeSudoDaemon:
             }
             # -S lets sudo use the relay PTY for its normal password prompt,
             # rather than requiring the daemon itself to own a terminal.
-            os.execve("/usr/bin/sudo", ["/usr/bin/sudo", "-S", *command], environment)
+            real_sudo = "/usr/bin/sudo"
+            if not os.path.isfile(real_sudo) or not os.access(real_sudo, os.X_OK):
+                os.write(
+                    2,
+                    b"sudo: unsafe compatibility needs Debian's sudo package, but /usr/bin/sudo is missing. Re-run LSADeploy.\n",
+                )
+                os._exit(127)
+            os.execve(real_sudo, [real_sudo, "-S", *command], environment)
         except BaseException as error:
             try:
                 os.write(2, f"sudo: unsafe compatibility launch failed: {error}\n".encode("utf-8", "replace"))
@@ -455,7 +572,7 @@ class UnsafeSudoDaemon:
                 pass
             os._exit(127)
 
-    def _run_command(self, connection: socket.socket, command: list[str], working_directory: str) -> None:
+    def _run_command(self, connection: socket.socket, command: list[str], working_directory: str) -> int:
         master_fd, slave_fd = pty.openpty()
         child_pid = os.fork()
         if child_pid == 0:
@@ -546,6 +663,7 @@ class UnsafeSudoDaemon:
                 _finished, child_status = os.waitpid(child_pid, 0)
             if client_open:
                 self._send_frame(connection, b"X", str(self._status_code(child_status)).encode("ascii"))
+            return self._status_code(child_status)
         finally:
             self.child_pid = None
             try:
@@ -577,8 +695,14 @@ class UnsafeSudoDaemon:
                     f"command started peer_pid={peer_pid} cwd={working_directory!r} "
                     f"arguments={len(command)}"
                 )
-                self._run_command(connection, command, working_directory)
-                self.log("command finished; disposable sudo namespace exited")
+                exit_code = self._run_command(connection, command, working_directory)
+                if exit_code == 0:
+                    self.log(f"command completed; disposable {self.arguments.execution_mode} namespace exited")
+                else:
+                    self.log(
+                        f"command exited status={exit_code}; "
+                        f"disposable {self.arguments.execution_mode} namespace exited"
+                    )
             except (ConnectionError, OSError, RuntimeError) as error:
                 self.log(f"client command failed: {error}")
                 try:
@@ -654,6 +778,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--allowed-gid", type=int, required=True)
     parser.add_argument("--run-user", required=True)
     parser.add_argument("--run-groups", required=True)
+    parser.add_argument("--execution-mode", choices=("setuid-sudo", "direct-root"), default="setuid-sudo")
     parser.add_argument("--owner-pid", type=int, required=True)
     parser.add_argument("--owner-start-ticks", type=int, required=True)
     arguments = parser.parse_args()

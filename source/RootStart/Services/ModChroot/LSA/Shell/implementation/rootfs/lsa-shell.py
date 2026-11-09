@@ -12,6 +12,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from typing import Optional
 
@@ -186,6 +187,7 @@ class Shell:
         if self.screen is None:
             raise RuntimeError("no X11 screen is available")
         self.width, self.height = self.screen.get_width(), self.screen.get_height()
+        print(f"lsa-shell: constructing phone chrome at {self.width}x{self.height}", file=sys.stderr, flush=True)
         # Termux:X11 can initially report a transient surface while Android is
         # attaching or rotating the activity.  This shell owns fixed-position
         # phone chrome, so retaining that first geometry leaves the home view
@@ -768,7 +770,14 @@ class Shell:
             self.notice.set_text(name + " is not installed in this Debian rootfs.")
             return
         try:
-            subprocess.Popen(command, start_new_session=True, env=os.environ.copy())
+            child_env = os.environ.copy()
+            # These make the small GTK phone shell reliable on kernels where
+            # Mesa's GLX probe can deadlock. They are deliberately not made a
+            # policy for programs launched from Home: those keep the selected
+            # LSA GPU path and may use their own GTK/OpenGL configuration.
+            child_env.pop("GDK_GL", None)
+            child_env.pop("NO_AT_BRIDGE", None)
+            subprocess.Popen(command, start_new_session=True, env=child_env)
             self.home.hide()
             self.library.hide()
         except OSError as error:
@@ -841,9 +850,47 @@ class Shell:
     def run(self) -> None:
         Gtk.main()
 
+
+def wait_for_stable_x11_screen() -> tuple[int, int]:
+    """Avoid constructing phone chrome against Termux:X11's transient 1x1 surface.
+
+    The Android activity can attach after the X server has accepted its first
+    client.  During that short interval X reports a placeholder 1x1 root
+    window.  GTK does not consistently emit a later ``size-changed`` signal
+    on older Android/X11 combinations, so a shell built in that interval stays
+    permanently microscopic even once the renderer has its real surface.
+    """
+    deadline = time.monotonic() + 5.0
+    previous: Optional[tuple[int, int]] = None
+    stable_samples = 0
+
+    while time.monotonic() < deadline:
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            geometry = (screen.get_width(), screen.get_height())
+            if geometry[0] > 1 and geometry[1] > 1:
+                stable_samples = stable_samples + 1 if geometry == previous else 1
+                if stable_samples >= 3:
+                    return geometry
+                previous = geometry
+            else:
+                previous = None
+                stable_samples = 0
+
+        # Do not manually drain GTK's main context here.  On some older
+        # Android/X11 combinations it can continuously report a redraw as
+        # pending, starving startup before the shell has created a window.
+        # GDK refreshes this root-screen query normally between timer samples.
+        time.sleep(0.15)
+
+    raise RuntimeError("Termux:X11 did not publish a usable screen geometry")
+
+
 def main() -> int:
     try:
         Gtk.init([])
+        geometry = wait_for_stable_x11_screen()
+        print(f"lsa-shell: stable X11 geometry {geometry[0]}x{geometry[1]}", file=sys.stderr, flush=True)
         Shell().run()
     except Exception as error:
         print("lsa-shell: " + str(error), file=sys.stderr)

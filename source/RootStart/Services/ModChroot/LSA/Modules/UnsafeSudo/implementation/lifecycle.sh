@@ -31,6 +31,55 @@ lsa_unsafe_sudo_install_rootfs() {
   log "unsafe-sudo: installed explicit warning wrapper for $unsafe_user"
 }
 
+lsa_unsafe_sudo_authorize_user() {
+  local root unsafe_user groups execution_mode
+
+  [ "${UNSAFE_SUDO_ENABLE:-0}" = "1" ] || return 0
+  root="${CHROOT_DIR:-/data/local/linux}"
+  unsafe_user="${UNSAFE_SUDO_USER:-${LSA_DESKTOP_USER:-}}"
+  execution_mode="${UNSAFE_SUDO_EXECUTION_MODE:-setuid-sudo}"
+
+  chroot "$root" /usr/bin/id -u "$unsafe_user" >/dev/null 2>&1 || {
+    log "unsafe-sudo: Linux user $unsafe_user is unavailable"
+    return 1
+  }
+
+  case "$execution_mode" in
+    setuid-sudo)
+      # This deliberately applies only to the separately configured UnsafeSudo
+      # account. It is not a rootfs-wide policy and it happens only after the
+      # Debian package hook has installed the real /usr/bin/sudo binary.
+      [ -x "$root/usr/bin/sudo" ] || {
+        log "unsafe-sudo: Debian sudo package is unavailable; warning wrapper remains inert"
+        return 1
+      }
+      grep -q '^sudo:' "$root/etc/group" 2>/dev/null || {
+        log "unsafe-sudo: Debian sudo group is unavailable"
+        return 1
+      }
+      groups="$(chroot "$root" /usr/bin/id -nG "$unsafe_user" 2>/dev/null || true)"
+      if ! printf '%s\n' "$groups" | tr ' ' '\n' | grep -Fx sudo >/dev/null 2>&1; then
+        chroot "$root" /usr/sbin/usermod -a -G sudo "$unsafe_user" || {
+          log "unsafe-sudo: could not add $unsafe_user to Debian sudo group"
+          return 1
+        }
+      fi
+      log "unsafe-sudo: Debian sudo authorization ready for $unsafe_user"
+      ;;
+    direct-root)
+      [ -r "$root/etc/shadow" ] || {
+        log "unsafe-sudo: Debian shadow authentication is unavailable; warning wrapper remains inert"
+        return 1
+      }
+      log "unsafe-sudo: direct-root password authorization ready for $unsafe_user"
+      ;;
+    *)
+      log "unsafe-sudo: unsupported execution mode: $execution_mode"
+      return 1
+      ;;
+  esac
+}
+
 lsa_unsafe_sudo_stop() {
   local pid attempt
   pid="$(pid_read "${UNSAFE_SUDO_PID_FILE:-$RUNTIME_DIR/unsafe-sudo.pid}")"
@@ -57,12 +106,17 @@ lsa_unsafe_sudo_stop() {
 }
 
 lsa_unsafe_sudo_start() {
-  local daemon uid gid groups owner_pid owner_start_ticks attempt
+  local daemon uid gid groups owner_pid owner_start_ticks attempt execution_mode
   local unsafe_user
 
   [ "${UNSAFE_SUDO_ENABLE:-0}" = "1" ] || return 0
   daemon="$BASE/LSA/Modules/UnsafeSudo/implementation/unsafe-sudo-daemon.py"
   unsafe_user="${UNSAFE_SUDO_USER:-${LSA_DESKTOP_USER:-}}"
+  execution_mode="${UNSAFE_SUDO_EXECUTION_MODE:-setuid-sudo}"
+  case "$execution_mode" in
+    setuid-sudo|direct-root) ;;
+    *) log "unsafe-sudo: unsupported execution mode: $execution_mode"; return 1 ;;
+  esac
   [ -x "$daemon" ] || {
     log "unsafe-sudo: daemon is missing or not executable: $daemon"
     return 1
@@ -105,6 +159,7 @@ lsa_unsafe_sudo_start() {
     --allowed-gid "$gid" \
     --run-user "$unsafe_user" \
     --run-groups "$groups" \
+    --execution-mode "$execution_mode" \
     --owner-pid "$owner_pid" \
     --owner-start-ticks "$owner_start_ticks" \
     >/dev/null 2>&1 &

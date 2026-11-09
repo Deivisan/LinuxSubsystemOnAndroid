@@ -6,6 +6,14 @@ set -eu
 # launcher on VNC can still open an app on DISPLAY=:0 through GPUBridge.
 [ -r /usr/local/lib/lsa/gpu/lsa-gpu-env.sh ] && . /usr/local/lib/lsa/gpu/lsa-gpu-env.sh
 
+# The optional IIO event shim is injected only when the sensor event backend
+# builds successfully.  A failed or unavailable event backend must not make
+# every desktop helper emit loader failures, or interfere with the GTK shell
+# that does not use the shim itself.
+if [ ! -r /usr/local/lib/lsa/liblsa-iio-eventshim.so ]; then
+  unset LD_PRELOAD
+fi
+
 # The configured desktop starts from ModChroot as root. Linux applications and
 # their session must run as the normal Debian account. ModChroot writes this
 # root-owned policy after it creates or validates that account.
@@ -50,6 +58,15 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 
 export DISPLAY
+# On older Android kernels, Mesa's normal GLX probing can deadlock while GTK
+# imports Gdk, before the shell has created a single window. The phone chrome
+# is a 2D Cairo UI, so force its own GTK process down the normal X11 software
+# path. lsa-shell.py removes these two shell-only controls before it launches
+# a user application, leaving application GPU policy to the normal LSA GPU
+# provider.
+export GDK_BACKEND=x11
+export GDK_GL=disable
+export NO_AT_BRIDGE=1
 export XDG_RUNTIME_DIR="/tmp/lsa-runtime-$(id -u)"
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"

@@ -7,10 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $repoRoot 'source\RootStart\Tools\mountns\lsa_mountns.c'
-$ndkRoot = $env:ANDROID_NDK_ROOT
-if ([string]::IsNullOrWhiteSpace($ndkRoot)) {
-    throw 'Set ANDROID_NDK_ROOT to an Android NDK installation before building the mount namespace helper.'
-}
+$ndkRoot = 'D:\db\Software\Software\AndroidSDK\SDK\ndk\29.0.14206865'
 $hostTag = 'windows-x86_64'
 $toolchain = Join-Path $ndkRoot "toolchains\llvm\prebuilt\$hostTag\bin"
 

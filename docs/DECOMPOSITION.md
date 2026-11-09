@@ -1,6 +1,6 @@
 # Full decomposition ownership map
 
-Canonical runtime source is `source/`. Runtime payloads are generated from it. Keep local investigation output, device logs, and recoverable copies outside the repository.
+Canonical source is `D:\db\Software\Codex\Terp\LSALIVE\source`. Runtime payloads are generated from it; investigation output and recoverable copies are under `D:\db\Software\Codex\Terp\tmp`.
 
 ## Completed ownership transfers
 

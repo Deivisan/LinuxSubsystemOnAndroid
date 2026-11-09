@@ -15,6 +15,11 @@ and remains an explicit development condition, not an LSA fallback.
   unauthenticated clients to 16.
 - Root launchers use an explicit command path and clear inherited linker and
   Python overrides before starting privileged components.
+- RootStart creates a dedicated mount namespace and recursively marks it
+  private before any LSA mount.  Android's shared mount propagation otherwise
+  permits a private chroot `/dev` to hide host Binder devices.  The generic
+  launcher is architecture-selected, source-available, and fails closed when
+  it is missing rather than starting an unsafe mount lifecycle.
 - LSA's root-private state directories are owner-only.  Android shared media
   staging is distinct from the HAL state tree.
 - The release builder rejects an automatic SELinux downgrade, the historical
@@ -32,6 +37,12 @@ domain-wide permissive settings are prohibited.
 `lsectl report` includes the current host SELinux mode.  Detailed AVC evidence
 belongs in device diagnostics, together with source context, target context,
 class, permission, operation, and the chosen remediation.
+
+Global `getenforce` output alone is not a complete confinement proof on a
+rooted device.  A root implementation may place its own domain in permissive
+mode while Android remains globally Enforcing.  LSA reports the host mode, does
+not create a broad policy exception to hide this distinction, and treats any
+such domain-level permissiveness as an outstanding security diagnostic.
 
 ## Generic-root containment
 
