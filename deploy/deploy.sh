@@ -862,7 +862,10 @@ grant_lsa_android_permissions() {
 
 install_bundled_apps() {
     note "stage 3: validating exact bundled Android applications"
-    while IFS='	' read -r lsa_file lsa_package lsa_code lsa_name lsa_hash; do
+    # Read the manifest from its own descriptor.  Android commands run inside
+    # this loop (pm install, console broadcasts) can consume the shared stdin
+    # and silently end the loop before the last bundled application is seen.
+    while IFS='	' read -r lsa_file lsa_package lsa_code lsa_name lsa_hash <&3; do
         lsa_file="$(printf '%s' "$lsa_file" | tr -d '\r')"
         lsa_package="$(printf '%s' "$lsa_package" | tr -d '\r')"
         lsa_code="$(printf '%s' "$lsa_code" | tr -d '\r')"
@@ -882,13 +885,13 @@ install_bundled_apps() {
         else
             note "installing bundled Android app: $lsa_package ($lsa_name)"
         fi
-        if /system/bin/pm install -r "$lsa_apk"; then
+        if /system/bin/pm install -r "$lsa_apk" </dev/null; then
             lsa_installed="$(installed_app_hash "$lsa_package" 2>/dev/null || true)"
             [ "$lsa_installed" = "$lsa_hash" ] || warn "installed $lsa_package but its package hash does not match the release"
         else
             warn "unable to install $lsa_package; its provider will remain unavailable until the application is installed"
         fi
-    done < "$APPS_MANIFEST"
+    done 3< "$APPS_MANIFEST"
     grant_lsa_android_permissions
     initialize_termux_api
 }
