@@ -1,7 +1,6 @@
 # rodin — POCO X7 Pro (MediaTek MT6899 / Dimensity 8400-Ultra)
 
-Status: **perfil medido, rootfs Debian provisionado e `device.poco.rodin` AVAILABLE;
-sessão gráfica do app ainda bloqueada por falta do socket X0 (ver §6.4).**
+Status: **perfil medido e deploy framework-only executado (03/12/2026); rootfs ainda não provisionado.**
 Todas as linhas abaixo foram obtidas com o kernel vivo em 03–04/12/2026, não com
 documentação de terceiro. Onde não houve teste, está escrito "não testado".
 
@@ -155,9 +154,9 @@ com.phsphorus.lsa.x11`.
 
 ### 5.5 Limitações e pendências
 
-- Rootfs Debian não provisionado **naquele momento** (modo framework-only): todo
-  backend que exige `capability.linux.chroot` ficava `UNSUPPORTED`. O rootfs foi
-  criado depois; ver §6.
+- Rootfs Debian não provisionado (modo framework-only): todo backend que exige
+  `capability.linux.chroot` fica `UNSUPPORTED`; provisionar exige `deploy.sh` completo
+  (mínimo 2 GiB livres; há 377 GB) e `debootstrap`.
 - `iw` não existe mais no repositório Termux (`Unable to locate package iw`), então
   a qualificação Wireless fica em modo diagnóstico (`android.wireless-*`).
 - Aviso de SELinux: `ls -Z` não devolveu contexto com categoria; o deployer não
@@ -167,80 +166,11 @@ com.phsphorus.lsa.x11`.
 - Nenhum backend consome os providers do rodin ainda, então nenhuma linha nova da
   matriz de compatibilidade é justificável.
 
-## 6. Deploy completo: rootfs Debian e sessão (04/12/2026)
+## 6. Próximos passos
 
-Status: **rootfs provisionado; `device.poco.rodin` AVAILABLE; sessão gráfica do app
-Termux:X11 ainda não abre (erro exato em §6.4).**
-
-### 6.1 Rootfs e usuário
-
-- `debootstrap` 1.0.145 instalado no Termux; `deploy.sh` completo criou Debian
-  trixie arm64 em `/data/local/linux` (minbase; ~243 MB ao fim da primeira etapa).
-- Usuário desktop `deivi` (uid 1001) com senha aleatória de 64 hex, guardada somente em
-  `/data/local/RootStart/Services/ModChroot/state/deivi-password.txt` (root:root 0600).
-  O valor não aparece neste doc, no git, nos logs do deploy nem em mensagem.
-- O primeiro run (stdin por pipe) caiu no default `user`/`user`; o run válido foi
-  dirigido por PTY (`pty.fork`, resposta aos dois prompts). A conta `user` remanescente
-  foi bloqueada com `passwd -l user`.
-- O handoff VNC (`vnc-password.once`) foi consumido e removido pelo ModChroot.
-
-### 6.2 Bug de empacotamento encontrado
-
-`ModChroot` abortava com `verified consumer asset missing: .../lsa_ahb_encode`: o ELF do
-payload remontado a partir do git estava `0644` e o módulo exige `-x`. O payload oficial
-(árvore do Windows) trazia `0755`; um tar gerado de um clone git perde o bit. Reempacotei
-com `chmod 755` em todo ELF (`lsa_ahb_encode` é o único do RootStart). Regra prática: ao
-remontar payload no Linux, aplicar `+x` a binários ELF.
-
-### 6.3 Resultado medido
-
-- `rootfs_state=COMPLETE`; `core_chroot PASS`, `storage PASS`; `runtime-ready.tsv` escrito.
-- Providers na fase runtime-ready: **20 providers / 23 backends / 59 capabilities**:
-
-```text
-device.poco.rodin    DEVICE_SPECIFIC 100000 AVAILABLE STOPPED \
-  capability.host.root;capability.chroot.rootfs \
-  capability.device.poco.rodin;capability.gpu.mali.g720;capability.vendor.mediatek.dma-heap \
-  POCO X7 Pro (mt6899) with Mali node and MediaTek DMA heap present
-device.poco.rodin.io DEVICE_SPECIFIC  99000 AVAILABLE STOPPED \
-  capability.host.root;capability.device.host \
-  capability.display.drm.card0;capability.display.dp.altmode;capability.audio.alsa;capability.touch.evdev \
-  DRM card0 with DP-1, ALSA control device and Goodix evdev are present
-```
-
-- X real dentro do rootfs (display VNC `:1`): `xdpyinfo` conectou (X.Org 21.1.16),
-  `xclock` rodou como `deivi` e `xwd` capturou a tela —
-  `docs/devices/rodin-x1-xclock.png`.
-
-### 6.4 Sessão gráfica: bloqueio exato
-
-- O backend `display.termux-x11` exige `/data/local/linux/tmp/.X11-unix/X0`; o provider
-  executa `/system/bin/app_process ... com.termux.x11.CmdEntryPoint :0`, mas o processo
-  termina sem criar o socket:
-  `Android TermuxX11 provider: ERROR X socket did not appear`.
-- O desktop em `:0.0` falha em seguida: `Openbox-Message: Failed to open the display`
-  e `Gtk-WARNING: cannot open display: :0.0`.
-- O app `com.phsphorus.lsa.x11` fica em "Not connected" —
-  `docs/devices/rodin-lsa-x11-not-connected.png`.
-- Diagnóstico: neste ColorOS 17/Android 17 o `app_process` roda e sai com código 0 sem
-  executar a classe; até `app_process /system/bin com.android.commands.am.Am` não imprime
-  nada. Não é SELinux (os `avc` observados no domínio `ksu` estão `permissive=1`) nem
-  ausência de lib (`libXlorie.so` está no APK). Falta testar `app_process` sob o UID do
-  app (`art_exec`) ou iniciar o servidor pelo próprio app.
-- O VNC `:1` sobe (Xtigervnc, 536x1068) e mantém um desktop com painel; foi por ele que
-  a prova de X acima foi feita.
-
-### 6.5 Pendências
-
-- Fazer o `X0` aparecer para a sessão chegar à tela do aparelho; hoje o desktop só existe
-  no VNC `:1`.
-- Screenshot Android da sessão fica pendente; as capturas disponíveis são a da janela X
-  (`rodin-x1-xclock.png`) e a do app em "Not connected".
-
-## 7. Próximos passos
-
-1. Resolver o `X0` (app_process sob o UID do app ou pela UI do Termux:X11) e repetir
-   `lsectl report post-start`, validando com `screencap`.
+1. Provisionar o rootfs Debian (`deploy.sh` completo) e repetir `lsectl report`
+   com `capability.chroot.rootfs` presente; aí `device.poco.rodin` deve sair de
+   `UNSUPPORTED`.
 2. Fazer um backend consumir `capability.device.poco.rodin`/`.io` antes de registrar
    qualquer linha na matriz de compatibilidade.
 3. Só então avaliar Hyprland/Omarchy sobre o caminho gráfico genérico.
