@@ -6,19 +6,7 @@ source "$DISPLAY_MODULE_BASE/implementation/lifecycle.sh"
 
 backend_display_termux_x11_probe() {
     [ -x "$LSA_ROOTSTART_BASE/Providers/Android/TermuxX11/lifecycle.sh" ] || { printf 'Termux:X11 provider is absent'; return 3; }
-    # The adapter only consumes a socket that the Android provider already
-    # published.  Reporting AVAILABLE from the presence of a script made a
-    # dead provider look usable and forced every refresh to fail at start.
-    if [ -S "$DISPLAY_MODULE_SOCKET" ]; then
-        printf 'Termux:X11 socket %s is present' "$DISPLAY_MODULE_SOCKET"
-        return 0
-    fi
-    if "$LSA_ROOTSTART_BASE/Providers/Android/TermuxX11/lifecycle.sh" status 2>/dev/null | grep -qx RUNNING; then
-        printf 'Termux:X11 provider reports RUNNING'
-        return 0
-    fi
-    printf 'Termux:X11 provider is stopped and %s is absent; this Android shell cannot host CmdEntryPoint (app_process exits before main)' "$DISPLAY_MODULE_SOCKET"
-    return 3
+    printf 'Termux:X11 Linux display adapter is installed'
 }
 
 lsa_backend_register display.termux-x11 Display C 80000 'capability.linux.chroot;capability.display.termux-x11' 'capability.display.linux' backend_display_termux_x11_probe backend_display_termux_x11_start backend_display_termux_x11_stop backend_display_termux_x11_status ANDROID_GENERIC NO

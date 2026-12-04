@@ -13,8 +13,7 @@ Selection policy is a separate axis. An administrator can reject a backend whose
 | Storage | `storage.android-shared` | A | 88000 | Android shared-storage bind plus vold-controlled Android/Debian removable-volume handoff in `Modules/Storage/implementation` |
 | Storage | `storage.termux-shared` | Z | 0 | Direct module-owned bind of normal Termux shared storage; only selected when accepted higher candidates are unavailable or rejected |
 | D-Bus | `dbus.system` | C | 81000 | Direct `Modules/DBus/implementation` system-bus lifecycle; on `nosuid` rootfses, its fixed-purpose launcher uses a private `suid` clone while external buses are never stopped |
-| Display | `display.termux-x11` | C | 80000 | `RootStart/Providers/Android/TermuxX11` plus direct `Modules/Display/implementation` Linux-socket lifecycle; its probe requires the provider socket because the adapter only consumes X0 |
-| Display | `display.vnc-novnc` | C | 70000 | Direct `Modules/Display/implementation/vnc-novnc.sh` lifecycle: managed Xvnc + LXDE + websockify/noVNC, used when Termux:X11 cannot host `CmdEntryPoint` (Android shells where `app_process` exits before `main`) |
+| Display | `display.termux-x11` | C | 80000 | `RootStart/Providers/Android/TermuxX11` plus direct `Modules/Display/implementation` Linux-socket lifecycle |
 | GPU | `gpu.virgl` | A | 90000 | `Providers/Android/GPUBridge` Termux-user provider plus direct `Modules/GPU/implementation` Linux-socket lifecycle |
 | VideoEncode | `video.encode.lsa` | A | 100000 | Direct `Modules/VideoEncode/implementation` Linux H.264 consumer; N6000 provider owns Termux-UID video-mode activation |
 | Audio | `audio.aaudio-halaudio` | A | 90000 | `Providers/Android/Audio` plus direct `Modules/Audio/implementation` lifecycle |
