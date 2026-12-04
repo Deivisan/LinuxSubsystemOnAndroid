@@ -110,6 +110,7 @@ and do not turn the earlier failures into non-events.
 | Location | `android.capture` -> `location.android-gpsd` | Selected Tier C but stopped in the current framework report. | **NOT YET TESTED** | Permission/fix and GPSD data-path test |
 | D-Bus | `dbus.system` | Selected Tier C and degraded in the current framework report. | **DEGRADED** | Inspect the privileged-activation boundary and normal bus round trip |
 | DNS / GPU / Wireless / Video encode | Generic module backends | No backend selected in the current framework report. | **UNSUPPORTED ON THIS RUN** | Diagnose prerequisites before treating these as device capability failures |
+| Display fallback (rodin) | `display.vnc-novnc` -> Xvnc + LXDE + websockify/noVNC | After `display.termux-x11` was proven unusable (`app_process` exits before `Calling main entry` on this ColorOS 17 build), the managed fallback started Xvnc `:3` with LXDE and an xterm as `deivi`; `xdpyinfo :3` connected, `lsectl health Display` returned PASS, and `http://127.0.0.1:6081/vnc.html` returned 200. A manual `:2`/`6080` session stayed untouched. | **PASS / PROBED** | On-device screencap through the noVNC page and boot persistence |
 
 ## Recording a new device
 

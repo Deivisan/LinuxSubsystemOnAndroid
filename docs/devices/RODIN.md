@@ -222,25 +222,106 @@ device.poco.rodin.io DEVICE_SPECIFIC  99000 AVAILABLE STOPPED \
   e `Gtk-WARNING: cannot open display: :0.0`.
 - O app `com.phsphorus.lsa.x11` fica em "Not connected" —
   `docs/devices/rodin-lsa-x11-not-connected.png`.
-- Diagnóstico: neste ColorOS 17/Android 17 o `app_process` roda e sai com código 0 sem
-  executar a classe; até `app_process /system/bin com.android.commands.am.Am` não imprime
-  nada. Não é SELinux (os `avc` observados no domínio `ksu` estão `permissive=1`) nem
-  ausência de lib (`libXlorie.so` está no APK). Falta testar `app_process` sob o UID do
-  app (`art_exec`) ou iniciar o servidor pelo próprio app.
-- O VNC `:1` sobe (Xtigervnc, 536x1068) e mantém um desktop com painel; foi por ele que
-  a prova de X acima foi feita.
+- Diagnóstico (medido também pelo Comandante Droid): neste ColorOS 17/Android 17 o
+  `app_process` (symlink para `app_process64`) **não executa classe nenhuma** a partir de
+  um shell root. Logcat mostra só
+  `D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<`,
+  sem `Calling main entry`; o processo retorna de `__libc_init` sem erro. Antes disso o
+  erro real era `Check failed: !location.empty() BOOTCLASSPATH and DEX2OATBOOTCLASSPATH
+  must not be empty` (SIGABRT); copiar as duas variáveis do `zygote64` passou do abort,
+  mas o processo continua saindo sem rodar a classe. `dalvikvm64` tem o mesmo
+  comportamento. Não é SELinux (avc do domínio `ksu` sai `permissive=1`) nem falta de lib
+  (`libXlorie.so` está no APK). Não é contornável por flags; por isso
+  `display.termux-x11` fica UNSUPPORTED neste aparelho e o probe agora exige o socket X0
+  ou o provider RUNNING (§7).
+- O VNC `:1`/`:2` sobe (Xtigervnc) e mantém desktop com painel; foi por ele que a prova
+  de X acima foi feita.
 
 ### 6.5 Pendências
 
-- Fazer o `X0` aparecer para a sessão chegar à tela do aparelho; hoje o desktop só existe
-  no VNC `:1`.
+- O app `com.phsphorus.lsa.x11` não tem como hospedar `CmdEntryPoint` neste ROM; a
+  sessão usável é o fallback VNC/noVNC (§7).
 - Screenshot Android da sessão fica pendente; as capturas disponíveis são a da janela X
-  (`rodin-x1-xclock.png`) e a do app em "Not connected".
+  (`rodin-x1-xclock.png`), a do app em "Not connected" e a do desktop gerenciado §7
+  (`rodin-x3-vnc-desktop.png`).
 
-## 7. Próximos passos
+## 7. Backend `display.vnc-novnc` (fallback gerenciado)
 
-1. Resolver o `X0` (app_process sob o UID do app ou pela UI do Termux:X11) e repetir
-   `lsectl report post-start`, validando com `screencap`.
-2. Fazer um backend consumir `capability.device.poco.rodin`/`.io` antes de registrar
+Status: **implementado, selecionado e testado no rodin em 04/12/2026.**
+
+### 7.1 O que é
+
+Backend de Display Tier C, prioridade 70000, que não depende de `app_process`:
+
+- `Modules/Display/backends/vnc-novnc.backend` (registro e callbacks)
+- `Modules/Display/implementation/vnc-novnc.sh` (probe/start/stop/status/health)
+
+Requer `capability.linux.chroot` e fornece `capability.display.linux` e
+`capability.display.vnc-novnc`. Como a prioridade é menor que `display.termux-x11`
+(80000), ele só é escolhido quando aquele probe é UNSUPPORTED — exatamente o caso do
+rodin.
+
+O probe do `display.termux-x11` passou a exigir o socket `X0` ou o provider RUNNING; sem
+isso ele reporta UNSUPPORTED com o motivo real, em vez de "instalado" e falhar no start.
+
+### 7.2 O que o start faz
+
+1. Confere dentro do rootfs: `Xvnc`, `startlxde`, `su`, `websockify` e
+   `/usr/share/novnc/vnc.html`.
+2. Garante `/dev`, `/dev/pts`, `/proc` e `/sys` no rootfs **somente se faltarem**,
+   anotando o que montou em `mounts.owned` (não desmonta nada que já existia).
+3. Escolhe o primeiro display livre entre `:3` e `:9` e a primeira porta livre entre
+   `6080` e `6090` (nunca adota `:2`/`6080` de uma sessão manual).
+4. Sobe `Xvnc :N -geometry 1220x2712 -depth 24 -rfbport 590N -SecurityTypes None
+   -localhost -ac -AlwaysShared` e espera o socket `XN`.
+5. Sobe a sessão LXDE como o usuário desktop (`deivi`), com PID próprio.
+6. Sobe `websockify 127.0.0.1:PORT --web /usr/share/novnc 127.0.0.1:590N` e espera a
+   porta aceitar conexão.
+7. Grava `instance.env` (display, portas, PIDs) e logs em
+   `Services/ModChroot/runtime/capability-framework/display-vnc-novnc/`.
+   Com `LSA_VNC_OPEN_BROWSER=1`, abre a URL no Chrome; por padrão só publica a URL.
+
+`stop` mata apenas os PIDs gravados, remove socket/lock do display que criou e desmonta
+somente o que ele mesmo montou. `status` distingue RUNNING/DEGRADED/STOPPED e `health`
+confere socket X + porta HTTP.
+
+Ajustes por ambiente: `LSA_VNC_DISPLAY_FIRST/LAST`, `LSA_VNC_PORT_FIRST/LAST`,
+`LSA_VNC_GEOMETRY`, `LSA_VNC_USER`, `LSA_VNC_OPEN_BROWSER`.
+
+### 7.3 Dependências no rootfs
+
+```sh
+apt-get install -y tigervnc-standalone-server lxde xterm novnc python3-websockify x11-utils x11-apps
+```
+
+### 7.4 Teste real no rodin
+
+- `lsectl report` → `Display TIER C / RUNNING`, backend `display.vnc-novnc` SELECTED e
+  `display.termux-x11` UNSUPPORTED com o motivo do `app_process`.
+- `lsectl health Display` → `PASS  display :3 and http://127.0.0.1:6081/vnc.html are reachable`.
+- `xdpyinfo` em `:3` conectou (X.Org 21.1.16); `xterm` rodou como `deivi`;
+  `curl http://127.0.0.1:6081/vnc.html` → 200.
+- Captura da janela X do desktop gerenciado: `docs/devices/rodin-x3-vnc-desktop.png`.
+- O `Xvnc :2` e a porta `6080` que o dono já usava continuaram vivos durante todo o teste
+  (PID e HTTP 200 conferidos antes/depois); o `stop` encerrou só o `:3`/`6081`.
+- O start é automático no ciclo pós-network do `ModChroot` (Display está na lista de
+  módulos), então um novo boot sobe o backend selecionado sem comando manual.
+
+### 7.5 Observações
+
+- LXDE neste chroot sem logind mostra um diálogo cosmético
+  `No session for pid N` do `lxpolkit`; fechar `lxpolkit` (ou ignorar) não afeta o
+  desktop. Não é erro do backend.
+- Nenhuma issue foi aberta no upstream; o bloqueio do `app_process` e o comando mínimo
+  (`app_process` com `svc.jar` → rc=0 sem `Calling main entry`) ficam registrados aqui e
+  em §6.4.
+
+## 8. Próximos passos
+
+1. Validar o fallback VNC na tela do aparelho (Chrome → `http://127.0.0.1:6080`/`6081`)
+   e com screencap; hoje a prova é X11/HTTP e a captura da janela X.
+2. Validar a subida automática num boot autorizado: o `ModChroot` já inclui Display no
+   ciclo pós-network, mas o reboot não foi feito.
+3. Fazer um backend consumir `capability.device.poco.rodin`/`.io` antes de registrar
    qualquer linha na matriz de compatibilidade.
-3. Só então avaliar Hyprland/Omarchy sobre o caminho gráfico genérico.
+4. Só então avaliar Hyprland/Omarchy sobre o caminho gráfico genérico.

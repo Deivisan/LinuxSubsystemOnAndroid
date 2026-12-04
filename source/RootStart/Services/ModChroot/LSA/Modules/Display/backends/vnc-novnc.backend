@@ -1,0 +1,19 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+DISPLAY_MODULE_BASE="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=/dev/null
+source "$DISPLAY_MODULE_BASE/implementation/vnc-novnc.sh"
+
+# Fallback for Android builds that cannot host the Termux:X11 CmdEntryPoint
+# from a root shell.  The backend owns its own Xvnc display, LXDE session,
+# websockify bridge and noVNC web root; it does not depend on app_process and
+# never adopts a display or port it did not create.
+lsa_backend_register display.vnc-novnc Display C 70000 \
+    'capability.linux.chroot' \
+    'capability.display.linux;capability.display.vnc-novnc' \
+    backend_display_vnc_novnc_probe \
+    backend_display_vnc_novnc_start \
+    backend_display_vnc_novnc_stop \
+    backend_display_vnc_novnc_status \
+    ANDROID_GENERIC NO \
+    backend_display_vnc_novnc_health
