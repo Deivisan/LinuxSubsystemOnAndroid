@@ -18,3 +18,27 @@ The boundary is deliberately two-stage:
 The N6000 test used a 1920x1080 Linux VirGL workload and the normal Linux consumer. It transported a DMA-BUF through the GPU tap and MediaTek V4L2 encoder, produced 12,390 H.264 bytes, then restored the generic VirGL provider when stopped. This is evidence for H.264 on this device only. It does not claim H.265, generic MediaTek compatibility, all V4L2 encoders, or all Android devices.
 
 The retired external project is preserved, with no current caller, at `/data/local/RootStart/tmp/backups/decomposition-video/20260906T0952Z/lsagpumediatek`. It is a recoverable phone temporary backup, not canonical source or an active runtime dependency.
+
+## POCO X7 Pro / rodin (MediaTek MT6899)
+
+`source/RootStart/Services/ModChroot/LSA/Providers/Devices/POCO/X7Pro/rodin.provider`
+registers two device-specific providers for the POCO X7 Pro:
+
+- `device.poco.rodin` publishes `capability.device.poco.rodin`,
+  `capability.gpu.mali.g720` and `capability.vendor.mediatek.dma-heap` after
+  checking model, `ro.board.platform=mt6899`, `/dev/mali0` and
+  `/dev/dma_heap/mtk_mm`.
+- `device.poco.rodin.io` publishes `capability.display.drm.card0`,
+  `capability.display.dp.altmode`, `capability.audio.alsa` and
+  `capability.touch.evdev` after checking `/dev/dri/card0`, the `DP-1`
+  connector, `/dev/snd/controlC0` and a `goodix_ts` evdev node.
+
+The split is deliberate: a missing display bundle must not mask the GPU or
+DMA-BUF primitives. Both providers are `DEVICE_SPECIFIC` and neither is a
+support claim. No module requires these capabilities yet; the measured profile,
+the gaps (no upstream GPU driver, no free KMS master, user namespaces blocked by
+policy) and the proposed order of work live in `docs/devices/RODIN.md`.
+
+Nothing on this device has been recorded in the compatibility matrix: the
+project rule is that a row needs application-level evidence, and LSA has not run
+on rodin yet.

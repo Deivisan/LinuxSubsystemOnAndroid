@@ -1,0 +1,46 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+# rodin — POCO X7 Pro (MediaTek MT6899 / Dimensity 8400-Ultra).
+#
+# These providers publish only primitives that were probed on the live device
+# (see docs/devices/RODIN.md for commands and output). No backend consumes them
+# yet; they exist so a rodin-specific backend can require a proven primitive
+# instead of testing model identity on its own, which is the rule this project
+# already follows for other devices.
+#
+# Split in two on purpose: losing the display bundle must not hide the GPU or
+# DMA-BUF primitives, and vice versa. A missing node makes one provider
+# UNSUPPORTED, never the whole framework.
+
+provider_rodin_core_probe() {
+    [ "$(getprop ro.product.model 2>/dev/null)" = 'POCO X7 Pro' ] || { printf 'device model is not POCO X7 Pro'; return 3; }
+    [ "$(getprop ro.board.platform 2>/dev/null)" = mt6899 ] || { printf 'platform is not mt6899'; return 3; }
+    [ -c /dev/mali0 ] || { printf 'Mali node /dev/mali0 is absent'; return 3; }
+    [ -c /dev/dma_heap/mtk_mm ] || { printf 'MediaTek DMA heap /dev/dma_heap/mtk_mm is absent'; return 3; }
+    [ -x "$LSA_CHROOT_DIR/bin/sh" ] || { printf 'rootfs shell missing: %s/bin/sh' "$LSA_CHROOT_DIR"; return 3; }
+    printf 'POCO X7 Pro (mt6899) with Mali node and MediaTek DMA heap present'
+}
+
+provider_rodin_core_status() {
+    if [ -c /dev/mali0 ] && [ -c /dev/dma_heap/mtk_mm ]; then printf STOPPED; else printf FAILED; fi
+}
+
+provider_rodin_io_probe() {
+    [ -c /dev/dri/card0 ] || { printf 'DRM node /dev/dri/card0 is absent'; return 3; }
+    [ -f /sys/class/drm/card0-DP-1/status ] || { printf 'DP-1 connector is absent on card0'; return 3; }
+    [ -c /dev/snd/controlC0 ] || { printf 'ALSA control device /dev/snd/controlC0 is absent'; return 3; }
+    local name found=0
+    for name in /sys/class/input/event*/device/name; do
+        [ -r "$name" ] || continue
+        if [ "$(cat "$name" 2>/dev/null)" = goodix_ts ]; then found=1; break; fi
+    done
+    [ "$found" = 1 ] || { printf 'Goodix touchscreen evdev node is absent'; return 3; }
+    printf 'DRM card0 with DP-1, ALSA control device and Goodix evdev are present'
+}
+
+provider_rodin_io_status() {
+    if [ -c /dev/dri/card0 ] && [ -c /dev/snd/controlC0 ]; then printf STOPPED; else printf FAILED; fi
+}
+
+lsa_provider_register device.poco.rodin DEVICE_SPECIFIC 100000 'capability.host.root;capability.chroot.rootfs' 'capability.device.poco.rodin;capability.gpu.mali.g720;capability.vendor.mediatek.dma-heap' provider_rodin_core_probe provider_rodin_core_status
+lsa_provider_register device.poco.rodin.io DEVICE_SPECIFIC 99000 'capability.host.root;capability.device.host' 'capability.display.drm.card0;capability.display.dp.altmode;capability.audio.alsa;capability.touch.evdev' provider_rodin_io_probe provider_rodin_io_status
