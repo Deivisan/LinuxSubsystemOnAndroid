@@ -1,6 +1,9 @@
 # rodin — POCO X7 Pro (MediaTek MT6899 / Dimensity 8400-Ultra)
 
-Status: **perfil medido e deploy framework-only executado (03/12/2026); rootfs ainda não provisionado.**
+Status: **perfil medido e deploy framework-only executado (03/12/2026). O rootfs
+Debian e a sessão VNC foram testados e removidos em 04/12/2026 por decisão do
+dono: o objetivo é Linux nativo, que exige kernel/ROM — ver
+[RODIN-LINUX-NATIVO.md](RODIN-LINUX-NATIVO.md).**
 Todas as linhas abaixo foram obtidas com o kernel vivo em 03–04/12/2026, não com
 documentação de terceiro. Onde não houve teste, está escrito "não testado".
 
@@ -168,9 +171,13 @@ com.phsphorus.lsa.x11`.
 
 ## 6. Próximos passos
 
-1. Provisionar o rootfs Debian (`deploy.sh` completo) e repetir `lsectl report`
-   com `capability.chroot.rootfs` presente; aí `device.poco.rodin` deve sair de
-   `UNSUPPORTED`.
-2. Fazer um backend consumir `capability.device.poco.rodin`/`.io` antes de registrar
-   qualquer linha na matriz de compatibilidade.
-3. Só então avaliar Hyprland/Omarchy sobre o caminho gráfico genérico.
+O caminho LSA/chroot foi encerrado: Linux nativo no rodin exige kernel e ROM
+próprios, não um backend de display. O registro completo das medições e dos
+requisitos está em [RODIN-LINUX-NATIVO.md](RODIN-LINUX-NATIVO.md).
+
+1. Não provisionar rootfs Debian de novo neste aparelho sem decisão explícita
+   do dono.
+2. Não registrar linha na matriz de compatibilidade até existir backend que
+   consuma `capability.device.poco.rodin`/`.io`.
+3. Reavaliar Hyprland/Omarchy só depois de existir caminho gráfico nativo
+   (KMS/DRM e driver de GPU).
